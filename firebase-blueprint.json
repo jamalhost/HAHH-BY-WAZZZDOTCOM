@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator UID registry managed outside client write access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Private user account metadata containing PII isolated from public profiles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "soundEnabled": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "soundEnabled", "theme", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII player profile displayed on leaderboard and friend search.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatarId": { "type": "string", "maxLength": 24 },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "bestScore": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
+        "totalCorrect": { "type": "integer" },
+        "bestCombo": { "type": "integer" },
+        "dailyStreak": { "type": "integer" },
+        "unlockedAchievements": { "type": "array" },
+        "friendCode": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarId", "xp", "level", "bestScore", "gamesPlayed", "totalCorrect", "bestCombo", "dailyStreak", "unlockedAchievements", "friendCode", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Immutable score entry submitted after completing a quiz session.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatarId": { "type": "string", "maxLength": 24 },
+        "mode": { "type": "string", "enum": ["solo", "daily", "survival", "trap"] },
+        "score": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "maxCombo": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "dailyKey": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarId", "mode", "score", "correctCount", "totalQuestions", "maxCombo", "durationSec", "createdAt"]
+    },
+    "QuizQuestion": {
+      "title": "QuizQuestion",
+      "description": "Admin-managed quiz question extending the local offline bank.",
+      "type": "object",
+      "properties": {
+        "question": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string", "minLength": 3, "maxLength": 360 },
+        "category": { "type": "string", "enum": ["logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata"] },
+        "difficulty": { "type": "string", "enum": ["mudah", "sedang", "sulit"] },
+        "timeLimit": { "type": "integer" },
+        "isTrap": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "options", "correctIndex", "explanation", "category", "difficulty", "timeLimit", "isTrap", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DailyChallenge": {
+      "title": "DailyChallenge",
+      "description": "Daily curated challenge override managed by admins.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "title": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 240 },
+        "questionIds": { "type": "array" },
+        "bonusXp": { "type": "integer" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "title", "description", "questionIds", "bonusXp", "updatedBy", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "In-app announcements displayed on the home screen.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["info", "event", "warning"] },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "type", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "QuestionReport": {
+      "title": "QuestionReport",
+      "description": "Player-submitted report for question errors or typos.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 64 },
+        "questionPreview": { "type": "string", "maxLength": 180 },
+        "reason": { "type": "string", "enum": ["jawaban_salah", "typo", "kurang_jelas", "lainnya"] },
+        "details": { "type": "string", "maxLength": 400 },
+        "reporterUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "moderatorNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionId", "questionPreview", "reason", "details", "reporterUid", "status", "moderatorNote", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request or accepted friendship between two players.",
+      "type": "object",
+      "properties": {
+        "requesterUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantUids": { "type": "array" },
+        "requesterName": { "type": "string", "maxLength": 32 },
+        "recipientName": { "type": "string", "maxLength": 32 },
+        "requesterAvatar": { "type": "string", "maxLength": 24 },
+        "recipientAvatar": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterUid", "recipientUid", "participantUids", "requesterName", "recipientName", "requesterAvatar", "recipientAvatar", "status", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time 1 VS 1 Duel or Room Party game session synchronized via Firestore.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "mode": { "type": "string", "enum": ["duel", "party"] },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "category": { "type": "string", "enum": ["semua", "logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata"] },
+        "difficulty": { "type": "string", "enum": ["semua", "mudah", "sedang", "sulit"] },
+        "questionIds": { "type": "array" },
+        "questionCount": { "type": "integer" },
+        "currentIndex": { "type": "integer" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "maxPlayers": { "type": "integer" },
+        "playerCount": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "roundStartedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "mode", "hostUid", "hostName", "category", "difficulty", "questionIds", "questionCount", "currentIndex", "status", "maxPlayers", "playerCount", "isPublic", "roundStartedAt", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Per-player live state and score inside a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "score": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "combo": { "type": "integer" },
+        "maxCombo": { "type": "integer" },
+        "lastAnsweredIndex": { "type": "integer" },
+        "lastAnswerCorrect": { "type": "boolean" },
+        "ready": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarId", "score", "correctCount", "combo", "maxCombo", "lastAnsweredIndex", "lastAnswerCorrect", "ready", "joinedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Trusted admin UID registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "PrivateUser" },
+      "description": "Private PII user account settings."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "PublicProfile" },
+      "description": "Public non-PII profile stats for leaderboard and friends."
+    },
+    "/leaderboardEntries/{entryId}": {
+      "schema": { "$ref": "LeaderboardEntry" },
+      "description": "Public quiz session score records."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "QuizQuestion" },
+      "description": "Admin-managed online quiz questions."
+    },
+    "/dailyChallenges/{dateKey}": {
+      "schema": { "$ref": "DailyChallenge" },
+      "description": "Daily HAH?! challenge configurations."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "Announcement" },
+      "description": "Public app announcements."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "QuestionReport" },
+      "description": "Player-submitted question error reports."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "Friendship" },
+      "description": "Player friend connections."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "MultiplayerRoom" },
+      "description": "Real-time multiplayer Duel and Room Party sessions."
+    },
+    "/rooms/{roomCode}/players/{playerId}": {
+      "schema": { "$ref": "RoomPlayer" },
+      "description": "Live participant score and readiness records inside a room."
+    }
+  }
+}

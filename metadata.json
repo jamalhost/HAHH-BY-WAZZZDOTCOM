@@ -1,0 +1,6 @@
+{
+  "name": "HAH?! — Kuis Gen Z Indonesia",
+  "description": "THINK. GUESS. WHAT?! Game kuis seru, absurd, dan kompetitif khas Gen Z Indonesia dengan 200+ soal orisinal, Mode Solo offline, Daily HAH?!, Survival, Mode Jebakan, dan Leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

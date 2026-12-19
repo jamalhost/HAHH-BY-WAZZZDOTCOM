@@ -1,0 +1,306 @@
+import React, { useState } from 'react';
+import { User as FirebaseUser } from 'firebase/auth';
+import { Award, Check, Copy, LogIn, LogOut, Save, Shield } from 'lucide-react';
+import { PageRoute, PlayerProgress } from '../types';
+import { ACHIEVEMENTS, AVATAR_OPTIONS, computeLevelFromXp } from '../game/engine';
+import { AvatarBadge } from '../components/AvatarBadge';
+
+interface ProfilePageProps {
+  progress: PlayerProgress;
+  user: FirebaseUser | null;
+  isAdmin: boolean;
+  onUpdateProfile: (displayName: string, avatarId: string) => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onNavigate: (route: PageRoute) => void;
+}
+
+export const ProfilePage: React.FC<ProfilePageProps> = ({
+  progress,
+  user,
+  isAdmin,
+  onUpdateProfile,
+  onSignIn,
+  onSignOut,
+  onNavigate,
+}) => {
+  const [nameInput, setNameInput] = useState(progress.displayName);
+  const [avatarInput, setAvatarInput] = useState(progress.avatarId);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const levelInfo = computeLevelFromXp(progress.xp);
+  const accuracy =
+    progress.totalAnswered > 0
+      ? Math.round((progress.totalCorrect / progress.totalAnswered) * 100)
+      : 0;
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = nameInput.trim() || 'Pemain Tamu';
+    onUpdateProfile(cleaned.slice(0, 32), avatarInput);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(progress.friendCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Ignore
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header Identity Card */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            <AvatarBadge avatarId={progress.avatarId} size="xl" />
+            <div>
+              <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                {user ? 'Akun Google Terhubung' : 'Mode Tamu (Lokal)'}
+              </p>
+              <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white">
+                {progress.displayName}
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Level {levelInfo.level} · {levelInfo.title}
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg text-slate-800 dark:text-slate-200">
+                  Kode: {progress.friendCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  aria-label="Salin kode teman"
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] text-white text-xs font-bold px-4 py-2.5 border-2 border-slate-900 cursor-pointer"
+              >
+                <Shield className="w-4 h-4" />
+                Dashboard Admin
+              </button>
+            )}
+            {user ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold px-4 py-2.5 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                Keluar
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-2 rounded-2xl bg-[#2563EB] text-white text-sm font-bold px-5 py-3 border-2 border-slate-900 hah-card-shadow-dark hah-btn-press cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                Masuk dengan Google
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* XP Bar */}
+        <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between text-xs font-bold mb-2 tabular-nums">
+            <span className="text-slate-700 dark:text-slate-300">
+              Progres Level {levelInfo.level + 1}
+            </span>
+            <span className="text-[#2563EB] dark:text-[#FACC15]">
+              {levelInfo.currentXpInLevel} / {levelInfo.nextLevelXp} XP
+            </span>
+          </div>
+          <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              style={{ width: `${levelInfo.progressPercent}%` }}
+              className="h-full bg-[#2563EB] dark:bg-[#FACC15] rounded-full transition-all duration-300"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Stats Grid */}
+      <section className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Total Ronde</p>
+          <p className="mt-1 font-display font-extrabold text-2xl text-slate-900 dark:text-white tabular-nums">
+            {progress.gamesPlayed}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Akurasi</p>
+          <p className="mt-1 font-display font-extrabold text-2xl text-emerald-600 dark:text-emerald-400 tabular-nums">
+            {accuracy}%
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Jawaban Benar</p>
+          <p className="mt-1 font-display font-extrabold text-2xl text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+            {progress.totalCorrect}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Max Combo</p>
+          <p className="mt-1 font-display font-extrabold text-2xl text-[#FF5C8A] tabular-nums">
+            {progress.bestCombo}x
+          </p>
+        </div>
+      </section>
+
+      {/* Edit Profile */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
+        <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+          Ubah Tampilan Profil
+        </h2>
+        <form onSubmit={handleSave} className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="profile-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              Nama panggilan (tampil di peringkat)
+            </label>
+            <input
+              id="profile-name"
+              type="text"
+              maxLength={32}
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              className="w-full max-w-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              Pilih Avatar
+            </p>
+            <div className="flex flex-wrap gap-2.5">
+              {AVATAR_OPTIONS.map((av) => {
+                const selected = avatarInput === av.id;
+                return (
+                  <button
+                    key={av.id}
+                    type="button"
+                    onClick={() => setAvatarInput(av.id)}
+                    aria-label={av.label}
+                    style={{ backgroundColor: av.bg, color: av.fg }}
+                    className={`w-12 h-12 rounded-2xl text-2xl inline-flex items-center justify-center cursor-pointer transition-transform ${
+                      selected
+                        ? 'border-[3px] border-[#111827] dark:border-[#FACC15] scale-110'
+                        : 'border-2 border-transparent opacity-80 hover:opacity-100'
+                    }`}
+                  >
+                    <span aria-hidden="true">{av.glyph}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827] font-bold text-sm px-5 py-2.5 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              Simpan Profil
+            </button>
+            {savedNotice && (
+              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                Tersimpan!
+              </span>
+            )}
+          </div>
+        </form>
+      </section>
+
+      {/* Achievements */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <div className="flex items-center gap-2">
+            <Award className="w-5 h-5 text-[#FACC15]" />
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Pencapaian
+            </h2>
+          </div>
+          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+            {progress.unlockedAchievements.length} / {ACHIEVEMENTS.length} terbuka
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {ACHIEVEMENTS.map((ach) => {
+            const unlocked = progress.unlockedAchievements.includes(ach.id);
+            return (
+              <div
+                key={ach.id}
+                className={`rounded-2xl p-4 border flex items-start gap-3 ${
+                  unlocked
+                    ? 'bg-slate-50 dark:bg-slate-800 border-slate-900/20 dark:border-slate-700'
+                    : 'bg-slate-50/40 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 opacity-60'
+                }`}
+              >
+                <div
+                  style={{ backgroundColor: unlocked ? ach.color : '#94A3B8' }}
+                  className="w-10 h-10 rounded-xl border border-slate-900/40 text-white font-display font-extrabold inline-flex items-center justify-center shrink-0"
+                >
+                  {unlocked ? '★' : '·'}
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display font-bold text-sm text-slate-900 dark:text-white">
+                    {ach.title}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {ach.description}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Recent History */}
+      {progress.history.length > 0 && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
+          <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white mb-3">
+            Riwayat Terakhir
+          </h2>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {progress.history.slice(0, 8).map((h) => (
+              <div key={h.id} className="py-3 flex items-center justify-between gap-4 text-sm">
+                <div>
+                  <p className="font-bold text-slate-900 dark:text-white capitalize">
+                    {h.mode === 'daily' ? 'Daily HAH?!' : h.mode === 'trap' ? 'Mode Jebakan' : `${h.mode} Mode`}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {h.correctCount}/{h.totalQuestions} benar · Combo {h.maxCombo}x
+                  </p>
+                </div>
+                <p className="font-display font-extrabold text-base text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                  {h.score.toLocaleString('id-ID')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

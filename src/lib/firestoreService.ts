@@ -1,0 +1,569 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  AnnouncementItem,
+  DailyChallengeConfig,
+  FriendshipItem,
+  LeaderboardEntry,
+  PlayerProgress,
+  PublicProfile,
+  Question,
+  ReportItem,
+} from '../types';
+import { computeLevelFromXp, generateFriendCode, maxTheoreticalScore } from '../game/engine';
+import {
+  ADMIN_BOOTSTRAP_EMAIL,
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from './firebase';
+
+const MAX_DISPLAY_NAME = 32;
+const ID_SAFE_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function sanitizeDisplayName(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  return cleaned.slice(0, MAX_DISPLAY_NAME) || 'Pemain HAH';
+}
+
+export function isValidDocId(id: string): boolean {
+  return ID_SAFE_REGEX.test(id);
+}
+
+export async function checkIsAdmin(uid: string | undefined, email: string | null | undefined, emailVerified: boolean | undefined): Promise<boolean> {
+  if (!uid || !emailVerified) return false;
+  if (email && email.toLowerCase() === ADMIN_BOOTSTRAP_EMAIL.toLowerCase()) {
+    return true;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+let syncChain: Promise<void> = Promise.resolve();
+
+export async function syncUserAccountDocs(progress: PlayerProgress): Promise<void> {
+  const run = async (): Promise<void> => {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) return;
+
+    const uid = user.uid;
+    const userPath = `users/${uid}`;
+    const profilePath = `publicProfiles/${uid}`;
+    const levelInfo = computeLevelFromXp(progress.xp);
+    const safeName = sanitizeDisplayName(progress.displayName || user.displayName || 'Pemain HAH');
+    const friendCode = /^[A-Z0-9]{6}$/.test(progress.friendCode)
+      ? progress.friendCode
+      : generateFriendCode(uid);
+    const currentTheme: 'light' | 'dark' = document.documentElement.classList.contains('dark')
+      ? 'dark'
+      : 'light';
+
+    let userOp: OperationType = OperationType.GET;
+    try {
+      const userRef = doc(db, 'users', uid);
+      await runTransaction(db, async (tx) => {
+        userOp = OperationType.GET;
+        const existingUser = await tx.get(userRef);
+        if (!existingUser.exists()) {
+          userOp = OperationType.CREATE;
+          tx.set(userRef, {
+            uid,
+            email: (user.email || '').slice(0, 120),
+            soundEnabled: true,
+            theme: currentTheme,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const data = existingUser.data();
+          if (data.theme !== currentTheme) {
+            userOp = OperationType.UPDATE;
+            tx.update(userRef, {
+              theme: currentTheme,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      });
+    } catch (error) {
+      handleFirestoreError(error, userOp, userPath);
+    }
+
+    let profileOp: OperationType = OperationType.GET;
+    try {
+      const profileRef = doc(db, 'publicProfiles', uid);
+      const payload = {
+        uid,
+        displayName: safeName,
+        avatarId: progress.avatarId.slice(0, 24),
+        xp: Math.min(Math.max(0, Math.floor(progress.xp)), 1000000),
+        level: Math.min(Math.max(1, levelInfo.level), 999),
+        bestScore: Math.min(Math.max(0, Math.floor(progress.bestScore)), 50000),
+        gamesPlayed: Math.min(Math.max(0, Math.floor(progress.gamesPlayed)), 100000),
+        totalCorrect: Math.min(Math.max(0, Math.floor(progress.totalCorrect)), 500000),
+        bestCombo: Math.min(Math.max(0, Math.floor(progress.bestCombo)), 500),
+        dailyStreak: Math.min(Math.max(0, Math.floor(progress.dailyStreak)), 3650),
+        unlockedAchievements: progress.unlockedAchievements.slice(0, 20),
+        friendCode,
+        updatedAt: serverTimestamp(),
+      };
+
+      await runTransaction(db, async (tx) => {
+        profileOp = OperationType.GET;
+        const existingProfile = await tx.get(profileRef);
+        if (!existingProfile.exists()) {
+          profileOp = OperationType.CREATE;
+          tx.set(profileRef, payload);
+        } else {
+          profileOp = OperationType.UPDATE;
+          tx.update(profileRef, payload);
+        }
+      });
+    } catch (error) {
+      handleFirestoreError(error, profileOp, profilePath);
+    }
+  };
+
+  const next = syncChain.then(run, run);
+  syncChain = next.catch(() => {});
+  return next;
+}
+
+export async function fetchLeaderboard(
+  mode: 'solo' | 'daily' | 'survival' | 'trap',
+  dailyKey?: string
+): Promise<LeaderboardEntry[]> {
+  const path = 'leaderboardEntries';
+  try {
+    const q =
+      mode === 'daily' && dailyKey
+        ? query(
+            collection(db, path),
+            where('mode', '==', 'daily'),
+            where('dailyKey', '==', dailyKey),
+            orderBy('score', 'desc'),
+            limit(30)
+          )
+        : query(
+            collection(db, path),
+            where('mode', '==', mode),
+            orderBy('score', 'desc'),
+            limit(30)
+          );
+
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<LeaderboardEntry, 'id'>),
+    }));
+  } catch (error) {
+    console.warn('Leaderboard fetch fallback:', error);
+    return [];
+  }
+}
+
+export async function submitLeaderboardEntry(params: {
+  displayName: string;
+  avatarId: string;
+  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  maxCombo: number;
+  durationSec: number;
+  dailyKey?: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+
+  const safeTotal = Math.max(1, Math.min(50, Math.floor(params.totalQuestions)));
+  const safeCorrect = Math.max(0, Math.min(safeTotal, Math.floor(params.correctCount)));
+  const cap = maxTheoreticalScore(safeTotal, safeCorrect);
+  const safeScore = Math.max(0, Math.min(cap, Math.floor(params.score)));
+  const safeCombo = Math.max(0, Math.min(safeCorrect, Math.floor(params.maxCombo)));
+
+  const path = 'leaderboardEntries';
+  const payload: Record<string, unknown> = {
+    uid: user.uid,
+    displayName: sanitizeDisplayName(params.displayName || user.displayName || 'Pemain HAH'),
+    avatarId: params.avatarId.slice(0, 24),
+    mode: params.mode,
+    score: safeScore,
+    correctCount: safeCorrect,
+    totalQuestions: safeTotal,
+    maxCombo: safeCombo,
+    durationSec: Math.max(1, Math.min(3600, Math.round(params.durationSec))),
+    createdAt: serverTimestamp(),
+  };
+
+  if (params.mode === 'daily' && params.dailyKey) {
+    payload.dailyKey = params.dailyKey.slice(0, 16);
+  }
+
+  try {
+    await addDoc(collection(db, path), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchRemoteActiveQuestions(): Promise<Question[]> {
+  try {
+    const q = query(
+      collection(db, 'questions'),
+      where('active', '==', true),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<Question, 'id'>),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllQuestionsAdmin(): Promise<Question[]> {
+  const path = 'questions';
+  try {
+    const q = query(collection(db, path), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<Question, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function upsertQuestionAdmin(question: Question): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const safeId = isValidDocId(question.id) ? question.id : `custom-${Date.now()}`;
+  const path = `questions/${safeId}`;
+  try {
+    const ref = doc(db, 'questions', safeId);
+    const existing = await getDoc(ref);
+    const baseData = {
+      question: question.question.trim().slice(0, 320),
+      options: question.options.map((o) => o.trim().slice(0, 140)) as [string, string, string, string],
+      correctIndex: question.correctIndex,
+      explanation: question.explanation.trim().slice(0, 360),
+      category: question.category,
+      difficulty: question.difficulty,
+      timeLimit: Math.max(5, Math.min(30, Math.round(question.timeLimit))),
+      isTrap: Boolean(question.isTrap),
+      active: question.active !== false,
+      updatedAt: serverTimestamp(),
+    };
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        ...baseData,
+        createdBy: user.uid,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, baseData);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteQuestionAdmin(id: string): Promise<void> {
+  if (!isValidDocId(id)) return;
+  const path = `questions/${id}`;
+  try {
+    await deleteDoc(doc(db, 'questions', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchActiveAnnouncements(): Promise<AnnouncementItem[]> {
+  try {
+    const q = query(
+      collection(db, 'announcements'),
+      where('active', '==', true),
+      limit(10)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AnnouncementItem, 'id'>),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllAnnouncementsAdmin(): Promise<AnnouncementItem[]> {
+  const path = 'announcements';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(50)));
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AnnouncementItem, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveAnnouncementAdmin(item: {
+  id?: string;
+  title: string;
+  body: string;
+  type: 'info' | 'event' | 'warning';
+  active: boolean;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = 'announcements';
+  try {
+    if (item.id && isValidDocId(item.id)) {
+      await updateDoc(doc(db, path, item.id), {
+        title: item.title.trim().slice(0, 120),
+        body: item.body.trim().slice(0, 400),
+        type: item.type,
+        active: item.active,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await addDoc(collection(db, path), {
+        title: item.title.trim().slice(0, 120),
+        body: item.body.trim().slice(0, 400),
+        type: item.type,
+        active: item.active,
+        createdBy: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAnnouncementAdmin(id: string): Promise<void> {
+  if (!isValidDocId(id)) return;
+  try {
+    await deleteDoc(doc(db, 'announcements', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `announcements/${id}`);
+  }
+}
+
+export async function fetchDailyChallenge(dateKey: string): Promise<DailyChallengeConfig | null> {
+  if (!isValidDocId(dateKey)) return null;
+  try {
+    const snap = await getDoc(doc(db, 'dailyChallenges', dateKey));
+    if (!snap.exists()) return null;
+    return snap.data() as DailyChallengeConfig;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDailyChallengeAdmin(config: DailyChallengeConfig): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isValidDocId(config.dateKey)) return;
+  const path = `dailyChallenges/${config.dateKey}`;
+  try {
+    await setDoc(doc(db, 'dailyChallenges', config.dateKey), {
+      dateKey: config.dateKey,
+      title: config.title.trim().slice(0, 100),
+      description: config.description.trim().slice(0, 240),
+      questionIds: config.questionIds.slice(0, 12),
+      bonusXp: Math.max(0, Math.min(500, Math.round(config.bonusXp))),
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function submitQuestionReport(params: {
+  questionId: string;
+  questionPreview: string;
+  reason: 'jawaban_salah' | 'typo' | 'kurang_jelas' | 'lainnya';
+  details: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Silakan masuk dengan akun Google terlebih dahulu untuk mengirim laporan.');
+  }
+  const path = 'reports';
+  try {
+    await addDoc(collection(db, path), {
+      questionId: params.questionId.slice(0, 64),
+      questionPreview: params.questionPreview.slice(0, 180),
+      reason: params.reason,
+      details: params.details.trim().slice(0, 400),
+      reporterUid: user.uid,
+      status: 'open',
+      moderatorNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchReportsAdmin(): Promise<ReportItem[]> {
+  const path = 'reports';
+  try {
+    const q = query(collection(db, path), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ReportItem, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateReportStatusAdmin(
+  id: string,
+  status: 'open' | 'resolved' | 'dismissed',
+  moderatorNote: string
+): Promise<void> {
+  if (!isValidDocId(id)) return;
+  const path = `reports/${id}`;
+  try {
+    await updateDoc(doc(db, 'reports', id), {
+      status,
+      moderatorNote: moderatorNote.trim().slice(0, 240),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchFriendships(uid: string): Promise<FriendshipItem[]> {
+  const path = 'friendships';
+  try {
+    const q = query(
+      collection(db, path),
+      where('participantUids', 'array-contains', uid),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<FriendshipItem, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function findProfileByFriendCode(code: string): Promise<PublicProfile | null> {
+  const normalized = code.trim().toUpperCase().slice(0, 6);
+  if (!/^[A-Z0-9]{6}$/.test(normalized)) return null;
+  const path = 'publicProfiles';
+  try {
+    const q = query(
+      collection(db, path),
+      where('friendCode', '==', normalized),
+      limit(1)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs[0].data() as PublicProfile;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function sendFriendRequest(
+  me: { uid: string; displayName: string; avatarId: string },
+  target: PublicProfile
+): Promise<void> {
+  const path = 'friendships';
+  const sorted = [me.uid, target.uid].sort();
+  const docId = `${sorted[0].slice(0, 24)}_${sorted[1].slice(0, 24)}`;
+  try {
+    await setDoc(doc(db, path, docId), {
+      requesterUid: me.uid,
+      recipientUid: target.uid,
+      participantUids: sorted,
+      requesterName: sanitizeDisplayName(me.displayName),
+      recipientName: sanitizeDisplayName(target.displayName),
+      requesterAvatar: me.avatarId.slice(0, 24),
+      recipientAvatar: target.avatarId.slice(0, 24),
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `${path}/${docId}`);
+  }
+}
+
+export async function acceptFriendRequest(id: string): Promise<void> {
+  if (!isValidDocId(id)) return;
+  try {
+    await updateDoc(doc(db, 'friendships', id), {
+      status: 'accepted',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `friendships/${id}`);
+  }
+}
+
+export async function removeFriendship(id: string): Promise<void> {
+  if (!isValidDocId(id)) return;
+  try {
+    await deleteDoc(doc(db, 'friendships', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `friendships/${id}`);
+  }
+}
+
+export async function fetchPlayerStatsAdmin(): Promise<{
+  profilesCount: number;
+  scoresCount: number;
+  topPlayers: PublicProfile[];
+}> {
+  try {
+    const [profilesSnap, scoresSnap] = await Promise.all([
+      getDocs(query(collection(db, 'publicProfiles'), orderBy('xp', 'desc'), limit(50))),
+      getDocs(query(collection(db, 'leaderboardEntries'), limit(100))),
+    ]);
+    const topPlayers = profilesSnap.docs.map((d) => d.data() as PublicProfile);
+    return {
+      profilesCount: profilesSnap.size,
+      scoresCount: scoresSnap.size,
+      topPlayers,
+    };
+  } catch {
+    return { profilesCount: 0, scoresCount: 0, topPlayers: [] };
+  }
+}

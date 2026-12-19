@@ -1,0 +1,180 @@
+import { PlayerProgress } from '../types';
+import { generateFriendCode } from './engine';
+
+const PROGRESS_KEY = 'hah_player_progress_v1';
+const SETTINGS_KEY = 'hah_settings_v1';
+const THEME_KEY = 'hah_theme';
+const LOCAL_LEADERBOARD_KEY = 'hah_local_leaderboard_v1';
+
+export interface AppSettings {
+  theme: 'light' | 'dark';
+  soundEnabled: boolean;
+  vibrationEnabled: boolean;
+}
+
+export interface LocalScoreRow {
+  id: string;
+  displayName: string;
+  avatarId: string;
+  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  maxCombo: number;
+  durationSec: number;
+  dailyKey?: string;
+  playedAt: string;
+}
+
+export function createDefaultProgress(): PlayerProgress {
+  return {
+    displayName: 'Pemain Tamu',
+    avatarId: 'petir',
+    friendCode: generateFriendCode(),
+    xp: 0,
+    bestScore: 0,
+    bestByMode: {
+      solo: 0,
+      daily: 0,
+      survival: 0,
+      trap: 0,
+    },
+    gamesPlayed: 0,
+    totalCorrect: 0,
+    totalAnswered: 0,
+    bestCombo: 0,
+    dailyStreak: 0,
+    lastDailyKey: null,
+    lastDailyScore: null,
+    unlockedAchievements: [],
+    categoriesPlayed: [],
+    history: [],
+    pendingSyncEntries: [],
+  };
+}
+
+export function loadProgress(): PlayerProgress {
+  if (typeof window === 'undefined') return createDefaultProgress();
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return createDefaultProgress();
+    const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
+    const base = createDefaultProgress();
+    return {
+      ...base,
+      ...parsed,
+      bestByMode: {
+        ...base.bestByMode,
+        ...(parsed.bestByMode || {}),
+      },
+      unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+      categoriesPlayed: Array.isArray(parsed.categoriesPlayed) ? parsed.categoriesPlayed : [],
+      history: Array.isArray(parsed.history) ? parsed.history.slice(0, 30) : [],
+      pendingSyncEntries: Array.isArray(parsed.pendingSyncEntries)
+        ? parsed.pendingSyncEntries.slice(0, 20)
+        : [],
+    };
+  } catch {
+    return createDefaultProgress();
+  }
+}
+
+export function saveProgress(progress: PlayerProgress): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function clearProgress(): PlayerProgress {
+  const fresh = createDefaultProgress();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(PROGRESS_KEY);
+      window.localStorage.removeItem(LOCAL_LEADERBOARD_KEY);
+    } catch {
+      // Ignore
+    }
+  }
+  return fresh;
+}
+
+export function loadSettings(): AppSettings {
+  if (typeof window === 'undefined') {
+    return { theme: 'light', soundEnabled: true, vibrationEnabled: true };
+  }
+  try {
+    const savedTheme = window.localStorage.getItem(THEME_KEY);
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    const prefersDark =
+      window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const defaultTheme: 'light' | 'dark' =
+      savedTheme === 'dark' || savedTheme === 'light'
+        ? savedTheme
+        : prefersDark
+          ? 'dark'
+          : 'light';
+
+    if (!raw) {
+      return { theme: defaultTheme, soundEnabled: true, vibrationEnabled: true };
+    }
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : defaultTheme,
+      soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+      vibrationEnabled:
+        typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : true,
+    };
+  } catch {
+    return { theme: 'light', soundEnabled: true, vibrationEnabled: true };
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    window.localStorage.setItem(THEME_KEY, settings.theme);
+  } catch {
+    // Ignore
+  }
+}
+
+export function applyThemeToDom(theme: 'light' | 'dark'): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (theme === 'dark') {
+    root.classList.add('dark');
+  } else {
+    root.classList.remove('dark');
+  }
+}
+
+export function loadLocalLeaderboard(): LocalScoreRow[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_LEADERBOARD_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 50) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addLocalLeaderboardRow(row: LocalScoreRow): LocalScoreRow[] {
+  const existing = loadLocalLeaderboard();
+  const next = [row, ...existing]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 50);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore
+    }
+  }
+  return next;
+}

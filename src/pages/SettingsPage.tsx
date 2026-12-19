@@ -1,0 +1,225 @@
+import React, { useState } from 'react';
+import { Moon, RefreshCw, Shield, Sun, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { PageRoute, PlayerProgress } from '../types';
+import { AppSettings } from '../game/storage';
+import { playCorrectSound } from '../game/sound';
+import { PWAInstallButton } from '../components/PWAInstallButton';
+
+interface SettingsPageProps {
+  settings: AppSettings;
+  progress: PlayerProgress;
+  isOnline: boolean;
+  isSignedIn: boolean;
+  syncing: boolean;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onSyncNow: () => void;
+  onResetProgress: () => void;
+  onNavigate: (route: PageRoute) => void;
+}
+
+export const SettingsPage: React.FC<SettingsPageProps> = ({
+  settings,
+  progress,
+  isOnline,
+  isSignedIn,
+  syncing,
+  onUpdateSettings,
+  onSyncNow,
+  onResetProgress,
+  onNavigate,
+}) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <div>
+        <h1 className="font-display font-extrabold text-2xl md:text-3xl text-slate-900 dark:text-white">
+          Pengaturan
+        </h1>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+          Atur tema, suara, pemasangan aplikasi offline, dan sinkronisasi progres.
+        </p>
+      </div>
+
+      {/* Appearance & Audio */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 hah-card-shadow-soft">
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {settings.theme === 'dark' ? (
+              <Moon className="w-5 h-5 text-[#FACC15]" />
+            ) : (
+              <Sun className="w-5 h-5 text-[#2563EB]" />
+            )}
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Tema Tampilan</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Saat ini: {settings.theme === 'dark' ? 'Mode Gelap' : 'Mode Terang'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+            }
+            className="rounded-xl bg-slate-900 dark:bg-[#FACC15] text-white dark:text-[#111827] text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+          >
+            {settings.theme === 'dark' ? 'Pakai Terang' : 'Pakai Gelap'}
+          </button>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {settings.soundEnabled ? (
+              <Volume2 className="w-5 h-5 text-emerald-600" />
+            ) : (
+              <VolumeX className="w-5 h-5 text-slate-400" />
+            )}
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Efek Suara</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Bunyi benar, salah, combo, dan hitung mundur.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {settings.soundEnabled && (
+              <button
+                type="button"
+                onClick={() => playCorrectSound(true, 3)}
+                className="rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold px-3 py-2 cursor-pointer"
+              >
+                Tes
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+              className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+                settings.soundEnabled
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {settings.soundEnabled ? 'Aktif' : 'Bisu'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* PWA Install & Offline Sync */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-4 hah-card-shadow-soft">
+        <div>
+          <h2 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+            Aplikasi Offline (PWA)
+          </h2>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Pasang HAH?! di layar utama agar bisa main Mode Solo meski tanpa koneksi internet. Multiplayer online tidak berjalan saat offline.
+          </p>
+          <div className="mt-3">
+            <PWAInstallButton />
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="font-bold text-sm text-slate-900 dark:text-white">
+              Sinkronisasi Skor Tertunda
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {progress.pendingSyncEntries.length} entri menunggu sinkronisasi ·{' '}
+              {isOnline ? 'Terhubung internet' : 'Offline'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!isOnline || !isSignedIn || syncing || progress.pendingSyncEntries.length === 0}
+            onClick={onSyncNow}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2.5 disabled:opacity-50 cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
+          </button>
+        </div>
+      </section>
+
+      {/* Admin & Danger Zone */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Shield className="w-5 h-5 text-[#A855F7]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Dashboard Admin</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Kelola soal, Daily HAH?!, laporan, dan pengumuman.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('admin')}
+            className="rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold px-4 py-2.5 cursor-pointer"
+          >
+            Buka
+          </button>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Trash2 className="w-5 h-5 text-rose-600" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Reset Data Lokal</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Hapus skor terbaik, XP, dan riwayat di perangkat ini.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold px-4 py-2.5 cursor-pointer"
+          >
+            Reset
+          </button>
+        </div>
+      </section>
+
+      {confirmReset && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi reset data lokal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
+            <h3 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Yakin Reset Data Lokal?
+            </h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              Skor lokal, combo terbaik, XP, dan pencapaian di browser ini akan dikembalikan ke nol.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-bold py-2.5 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetProgress();
+                  setConfirmReset(false);
+                }}
+                className="rounded-xl bg-rose-600 text-white text-sm font-bold py-2.5 cursor-pointer"
+              >
+                Ya, Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
