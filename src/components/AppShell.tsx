@@ -27,9 +27,9 @@ interface AppShellProps {
 const DESKTOP_NAV: Array<{ id: PageRoute; label: string }> = [
   { id: 'home', label: 'Beranda' },
   { id: 'modes', label: 'Mode' },
+  { id: 'world', label: 'Dunia' },
   { id: 'leaderboard', label: 'Peringkat' },
   { id: 'friends', label: 'Teman' },
-  { id: 'settings', label: 'Pengaturan' },
 ];
 
 const MOBILE_TABS: Array<{ id: PageRoute; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
@@ -79,7 +79,10 @@ export const AppShell: React.FC<AppShellProps> = ({
           {/* Zone 2: Concise single-line desktop nav links */}
           <nav aria-label="Navigasi utama" className="hidden md:flex items-center gap-6">
             {DESKTOP_NAV.map((item) => {
-              const active = route === item.id || (item.id === 'modes' && route === 'multiplayer');
+              const active =
+                route === item.id ||
+                (item.id === 'modes' &&
+                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks'));
               return (
                 <button
                   key={item.id}
@@ -122,7 +125,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               type="button"
               onClick={() => onNavigate('settings')}
               aria-label="Buka pengaturan"
-              className="md:hidden w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               <Settings className="w-5 h-5" />
             </button>
@@ -150,10 +153,24 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="flex items-center gap-5">
             <button
               type="button"
-              onClick={() => onNavigate('modes')}
+              onClick={() => onNavigate('bookmarks')}
               className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
-              Mode Permainan
+              Bank Soal & Favorit
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('world')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Atlas Dunia
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('help')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Bantuan & Feedback
             </button>
             <button
               type="button"
@@ -180,7 +197,13 @@ export const AppShell: React.FC<AppShellProps> = ({
       >
         <div className="grid grid-cols-5 h-15 items-center">
           {MOBILE_TABS.map(({ id, label, Icon }) => {
-            const active = route === id || (id === 'modes' && (route === 'results' || route === 'multiplayer'));
+            const active =
+              route === id ||
+              (id === 'modes' &&
+                (route === 'results' ||
+                  route === 'multiplayer' ||
+                  route === 'world' ||
+                  route === 'bookmarks'));
             return (
               <button
                 key={id}

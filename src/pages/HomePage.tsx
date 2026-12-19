@@ -1,15 +1,41 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Calendar, Flame, Megaphone, Play, Sparkles, Trophy, Zap } from 'lucide-react';
-import { AnnouncementItem, CategoryId, Difficulty, PageRoute, PlayerProgress } from '../types';
+import {
+  ArrowRight,
+  Bookmark,
+  Calendar,
+  Flame,
+  Globe,
+  HelpCircle,
+  Megaphone,
+  Play,
+  Sparkles,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+import {
+  AnnouncementItem,
+  CategoryId,
+  Difficulty,
+  PageRoute,
+  PlayerProgress,
+  RemoteAppSettings,
+  SoloPlayMode,
+} from '../types';
 import { computeLevelFromXp, getTodayKey } from '../game/engine';
 
 interface HomePageProps {
   progress: PlayerProgress;
   totalQuestionCount: number;
   announcements: AnnouncementItem[];
-  onStartGame: (mode: 'solo' | 'daily' | 'survival' | 'trap', category?: CategoryId | 'semua', difficulty?: Difficulty | 'semua') => void;
+  remoteSettings?: RemoteAppSettings | null;
+  onStartGame: (
+    mode: SoloPlayMode,
+    category?: CategoryId | 'semua',
+    difficulty?: Difficulty | 'semua'
+  ) => void;
   onNavigate: (route: PageRoute) => void;
+  onOpenTutorial?: () => void;
   challengeBannerScore?: number | null;
 }
 
@@ -22,13 +48,21 @@ export const HomePage: React.FC<HomePageProps> = ({
   progress,
   totalQuestionCount,
   announcements,
+  remoteSettings,
   onStartGame,
   onNavigate,
+  onOpenTutorial,
   challengeBannerScore,
 }) => {
   const levelInfo = computeLevelFromXp(progress.xp);
   const todayKey = getTodayKey();
   const dailyDoneToday = progress.lastDailyKey === todayKey;
+
+  const heroHeadline =
+    remoteSettings?.bannerHeadline?.trim() || 'Kuis receh, absurd, dan penuh plot twist.';
+  const heroSubtitle =
+    remoteSettings?.bannerSubtitle?.trim() ||
+    `Uji otak, refleks, dan wawasanmu dengan ${totalQuestionCount.toLocaleString('id-ID')}+ soal orisinal plus 195 negara dunia. Siap bikin kamu spontan bilang HAH?!`;
 
   return (
     <div className="space-y-8 md:space-y-10">
@@ -42,7 +76,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 Ada tantangan masuk: {challengeBannerScore.toLocaleString('id-ID')} poin!
               </p>
               <p className="text-xs font-medium text-slate-900/80">
-                Main Solo Mode sekarang dan buktiin kamu bisa ngalahin skor temanmu.
+                Main Solo Quiz sekarang dan buktiin kamu bisa ngalahin skor temanmu.
               </p>
             </div>
           </div>
@@ -70,13 +104,13 @@ export const HomePage: React.FC<HomePageProps> = ({
 
           <div className="relative z-10">
             <p className="text-xs font-bold tracking-[0.18em] text-[#FACC15]">
-              THINK. GUESS. WHAT?!
+              {remoteSettings?.tagline?.trim() || 'THINK. GUESS. WHAT?!'}
             </p>
             <h1 className="mt-3 font-display font-extrabold text-3xl sm:text-5xl leading-[1.08] tracking-tight text-balance">
-              Kuis receh, absurd, dan penuh plot twist.
+              {heroHeadline}
             </h1>
             <p className="mt-4 text-sm sm:text-base text-slate-300 max-w-lg leading-relaxed">
-              Uji otak, refleks, dan recehmu dengan {totalQuestionCount}+ soal orisinal khas Gen Z Indonesia. Siap bikin kamu spontan bilang HAH?!
+              {heroSubtitle}
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -92,17 +126,35 @@ export const HomePage: React.FC<HomePageProps> = ({
               </motion.button>
               <button
                 type="button"
+                onClick={() => onNavigate('world')}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#2563EB] hover:bg-blue-600 text-white font-bold text-sm px-5 py-3.5 border border-white/20 transition-colors cursor-pointer"
+              >
+                <Globe className="w-4 h-4 text-[#FACC15]" />
+                World Challenge
+              </button>
+              <button
+                type="button"
                 onClick={() => onStartGame('daily')}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm px-5 py-3.5 border border-white/20 transition-colors cursor-pointer"
               >
                 <Calendar className="w-4 h-4 text-[#FF5C8A]" />
-                {dailyDoneToday ? 'Main Ulang Daily' : 'Daily HAH?!'}
+                {dailyDoneToday ? 'Daily Selesai' : 'Daily HAH?!'}
               </button>
             </div>
 
-            <p className="mt-5 text-xs text-slate-400">
-              Mode Solo jalan offline tanpa login · Progres tersimpan otomatis di perangkat
-            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
+              <span>Mode Solo & World jalan offline tanpa login</span>
+              {onOpenTutorial && (
+                <button
+                  type="button"
+                  onClick={onOpenTutorial}
+                  className="inline-flex items-center gap-1 text-[#FACC15] font-semibold hover:underline cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  Cara Main
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -119,8 +171,12 @@ export const HomePage: React.FC<HomePageProps> = ({
           />
           <div className="sr-only">Maskot HAH?!</div>
           <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-xs font-semibold text-white/95 bg-[#111827]/85 px-4 py-2.5 rounded-2xl border border-white/15">
-            <span>Level {levelInfo.level} · {levelInfo.title}</span>
-            <span className="tabular-nums text-[#FACC15]">{progress.xp.toLocaleString('id-ID')} XP</span>
+            <span>
+              Level {levelInfo.level} · {levelInfo.title}
+            </span>
+            <span className="tabular-nums text-[#FACC15]">
+              {progress.xp.toLocaleString('id-ID')} XP
+            </span>
           </div>
         </div>
       </section>
@@ -149,7 +205,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-900/10 dark:border-slate-800 p-4 hah-card-shadow-soft">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Bank Soal</p>
           <p className="mt-1 font-display font-extrabold text-2xl text-slate-900 dark:text-white tabular-nums">
-            {totalQuestionCount}+
+            {totalQuestionCount.toLocaleString('id-ID')}+
           </p>
         </div>
       </section>
@@ -182,7 +238,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               Pilih Cara Mainmu
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Mulai dari 10 soal cepat sampai uji mental di Mode Jebakan.
+              Mulai dari 12 kategori kuis sampai tebak bendera seluruh dunia.
             </p>
           </div>
           <button
@@ -212,13 +268,13 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
             <div className="p-5 flex-1 flex flex-col">
               <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-                10 Soal · Offline & Online
+                5–30 Soal · Timer Opsional
               </p>
               <h3 className="mt-1 font-display font-extrabold text-lg text-slate-900 dark:text-white">
-                Solo Mode
+                Solo Quiz
               </h3>
               <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 flex-1">
-                Campuran 8 kategori dengan tingkat kesulitan bertahap dan bonus kecepatan.
+                Campuran 12 kategori dengan tingkat kesulitan bertahap dan bonus kecepatan.
               </p>
               <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-[#2563EB] dark:text-[#FACC15]">
                 <Zap className="w-4 h-4" />
@@ -289,6 +345,47 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </button>
         </div>
+      </section>
+
+      {/* Quick Explore Strip: World Challenge & Bank Soal */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <button
+          type="button"
+          onClick={() => onNavigate('world')}
+          className="text-left rounded-3xl bg-cyan-50 dark:bg-cyan-950/35 border-2 border-cyan-600/40 dark:border-cyan-700 p-5 flex items-center gap-4 hover:-translate-y-0.5 transition-transform cursor-pointer"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-cyan-600 text-white border-2 border-slate-900 flex items-center justify-center shrink-0">
+            <Globe className="w-6 h-6" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+              World Challenge · 195 Negara
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Tebak bendera, ibu kota, dan jelajahi atlas interaktif 6 benua offline.
+            </p>
+          </div>
+          <ArrowRight className="w-5 h-5 text-cyan-700 dark:text-cyan-300 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('bookmarks')}
+          className="text-left rounded-3xl bg-amber-50 dark:bg-amber-950/35 border-2 border-amber-500/40 dark:border-amber-700 p-5 flex items-center gap-4 hover:-translate-y-0.5 transition-transform cursor-pointer"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-slate-900 flex items-center justify-center shrink-0">
+            <Bookmark className="w-6 h-6" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+              Bank Soal & Favorit ({progress.bookmarkedIds.length})
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Cari, filter, baca pembahasan, dan latihan ulang soal yang kamu simpan.
+            </p>
+          </div>
+          <ArrowRight className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0" />
+        </button>
       </section>
     </div>
   );

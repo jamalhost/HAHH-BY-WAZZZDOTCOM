@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   Award,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   RotateCcw,
   Share2,
   Trophy,
@@ -23,10 +25,14 @@ interface ResultsPageProps {
 }
 
 const MODE_LABELS: Record<GameSessionSummary['mode'], string> = {
-  solo: 'Solo Mode',
+  solo: 'Solo Quiz',
   daily: 'Daily HAH?!',
   survival: 'Survival Mode',
   trap: 'Mode Jebakan',
+  speed: 'Speed Quiz',
+  mix: 'Mix Quiz',
+  practice: 'Practice Mode',
+  world: 'World Challenge',
 };
 
 export const ResultsPage: React.FC<ResultsPageProps> = ({
@@ -39,9 +45,29 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
 }) => {
   const [shareOpen, setShareOpen] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
   const reaction = getScoreReactionCopy(summary.accuracy, summary.mode);
   const levelInfo = computeLevelFromXp(totalXp);
   const questionById = new Map(questions.map((q) => [q.id, q]));
+
+  const handleCopySummaryText = async () => {
+    const label = MODE_LABELS[summary.mode];
+    const regionPart = summary.worldRegion ? ` (${summary.worldRegion === 'semua' ? 'Semua Benua' : summary.worldRegion})` : '';
+    const text = [
+      `HAH?! — ${label}${regionPart}`,
+      `Skor: ${summary.score.toLocaleString('id-ID')} poin`,
+      `Benar: ${summary.correctCount}/${summary.totalQuestions} (${summary.accuracy}%)`,
+      `Max Combo: ${summary.maxCombo}x | Waktu: ${summary.durationSec} dtk`,
+      `Coba kalahin skorku di HAH?! THINK. GUESS. WHAT?!`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 2200);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const unlockedDefs = ACHIEVEMENTS.filter((a) =>
     summary.newlyUnlockedAchievements.includes(a.id)
@@ -107,7 +133,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
             </div>
           </div>
 
-          <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+          <div className="mt-7 flex flex-wrap items-stretch sm:items-center justify-center gap-2.5">
             <button
               type="button"
               onClick={onReplay}
@@ -119,15 +145,23 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
             <button
               type="button"
               onClick={() => setShareOpen(true)}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FF5C8A] text-white font-bold text-sm px-6 py-3.5 border-2 border-[#111827] hah-card-shadow-pink hah-btn-press cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FF5C8A] text-white font-bold text-sm px-5 py-3.5 border-2 border-[#111827] hah-card-shadow-pink hah-btn-press cursor-pointer"
             >
               <Share2 className="w-4 h-4" />
-              Bagikan Gambar Skor
+              Gambar Skor
+            </button>
+            <button
+              type="button"
+              onClick={handleCopySummaryText}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm px-4 py-3.5 border border-white/20 cursor-pointer"
+            >
+              {copiedText ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedText ? 'Disalin!' : 'Salin Teks'}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('leaderboard')}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm px-5 py-3.5 border border-white/20 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm px-4 py-3.5 border border-white/20 cursor-pointer"
             >
               <Trophy className="w-4 h-4 text-[#FACC15]" />
               Peringkat

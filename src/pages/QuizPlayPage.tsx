@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
+  Bookmark,
   CheckCircle2,
   Flag,
   Flame,
@@ -9,23 +10,38 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Scissors,
+  Snowflake,
+  Sparkles,
   Volume2,
   VolumeX,
   XCircle,
   Home,
 } from 'lucide-react';
-import { AnswerResult, CategoryId, Difficulty, Question } from '../types';
+import { AnswerResult, CategoryId, Difficulty, Question, SoloPlayMode } from '../types';
 import { CATEGORY_META, calculateAnswerScore } from '../game/engine';
+import {
+  FREEZE_DURATION_SEC,
+  PowerUpId,
+  PowerUpState,
+  applyDoublePoints,
+  createInitialPowerUpState,
+  pickFiftyFiftyEliminations,
+} from '../game/powerups';
 import { playClickSound, playCorrectSound, playTickSound, playWrongSound } from '../game/sound';
 import { ReportQuestionModal } from '../components/ReportQuestionModal';
+import { FlagIcon } from '../components/FlagIcon';
 
 interface QuizPlayPageProps {
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: SoloPlayMode | 'world';
   categoryFilter: CategoryId | 'semua';
   difficultyFilter: Difficulty | 'semua';
   questions: Question[];
+  untimed?: boolean;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  bookmarkedIds?: string[];
+  onToggleBookmark?: (questionId: string) => void;
   onComplete: (answers: AnswerResult[], durationSec: number) => void;
   onRestart: () => void;
   onExit: () => void;
@@ -39,6 +55,10 @@ const MODE_TITLES: Record<QuizPlayPageProps['mode'], string> = {
   daily: 'Daily HAH?!',
   survival: 'Survival Mode',
   trap: 'Mode Jebakan',
+  speed: 'Speed Quiz',
+  mix: 'Mix Quiz',
+  practice: 'Practice Mode',
+  world: 'World Challenge',
 };
 const DIFF_LABELS: Record<Difficulty, string> = {
   mudah: 'Mudah',
@@ -49,8 +69,11 @@ const DIFF_LABELS: Record<Difficulty, string> = {
 export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
   mode,
   questions,
+  untimed = false,
   soundEnabled,
   onToggleSound,
+  bookmarkedIds = [],
+  onToggleBookmark,
   onComplete,
   onRestart,
   onExit,
@@ -67,6 +90,11 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
   const [currentResult, setCurrentResult] = useState<AnswerResult | null>(null);
   const [reportTarget, setReportTarget] = useState<Question | null>(null);
   const [shakeCard, setShakeCard] = useState(false);
+  const [powerUps, setPowerUps] = useState<PowerUpState>(() => createInitialPowerUpState());
+  const [eliminatedOptions, setEliminatedOptions] = useState<number[]>([]);
+  const [freezeRemaining, setFreezeRemaining] = useState<number>(0);
+  const [doubleActive, setDoubleActive] = useState<boolean>(false);
+  const [doubleUsedOnCurrent, setDoubleUsedOnCurrent] = useState<boolean>(false);
   const sessionStartRef = useRef<number>(Date.now());
   const pausedAtRef = useRef<number | null>(null);
   const pausedTotalMsRef = useRef<number>(0);
@@ -99,12 +127,18 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
   const submitAnswer = useCallback(
     (selectedIndex: number | null) => {
       if (!currentQ || currentResult !== null) return;
-      const result = calculateAnswerScore({
+      if (selectedIndex !== null && eliminatedOptions.includes(selectedIndex)) return;
+      const baseResult = calculateAnswerScore({
         question: currentQ,
         selectedIndex,
         remainingTime: remaining,
         previousCombo: combo,
+        untimed,
       });
+      const result = doubleActive ? applyDoublePoints(baseResult) : baseResult;
+      setDoubleUsedOnCurrent(doubleActive && result.isCorrect);
+      setDoubleActive(false);
+      setFreezeRemaining(0);
       setCurrentResult(result);
       setAnswers((prev) => [...prev, result]);
       setScore((prev) => prev + result.totalPoints);
@@ -121,7 +155,24 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
         }
       }
     },
-    [currentQ, currentResult, remaining, combo, soundEnabled, mode]
+    [currentQ, currentResult, eliminatedOptions, remaining, combo, untimed, doubleActive, soundEnabled, mode]
+  );
+
+  const handleUsePowerUp = useCallback(
+    (id: PowerUpId) => {
+      if (!currentQ || currentResult !== null || paused || reportTarget) return;
+      if (!powerUps[id]) return;
+      playClickSound(soundEnabled);
+      setPowerUps((prev) => ({ ...prev, [id]: false }));
+      if (id === 'fifty_fifty') {
+        setEliminatedOptions(pickFiftyFiftyEliminations(currentQ));
+      } else if (id === 'freeze') {
+        setFreezeRemaining(FREEZE_DURATION_SEC);
+      } else if (id === 'double_points') {
+        setDoubleActive(true);
+      }
+    },
+    [currentQ, currentResult, paused, reportTarget, powerUps, soundEnabled]
   );
 
   const handleNext = useCallback(() => {
@@ -141,13 +192,21 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
     setIndex(nextIdx);
     setRemaining(questions[nextIdx].timeLimit);
     setCurrentResult(null);
+    setEliminatedOptions([]);
+    setFreezeRemaining(0);
+    setDoubleActive(false);
+    setDoubleUsedOnCurrent(false);
     lastTickSecRef.current = 999;
   }, [currentResult, mode, lives, index, questions, onComplete, answers, soundEnabled]);
 
-  // Countdown timer
+  // Countdown timer (respects Freeze power-up & untimed mode)
   useEffect(() => {
-    if (!currentQ || isAnswered || paused || reportTarget) return;
+    if (!currentQ || untimed || isAnswered || paused || reportTarget) return;
     const timer = window.setInterval(() => {
+      if (freezeRemaining > 0) {
+        setFreezeRemaining((prev) => Math.max(0, prev - 0.1));
+        return;
+      }
       setRemaining((prev) => {
         const next = Math.max(0, prev - 0.1);
         const sec = Math.ceil(next);
@@ -159,15 +218,15 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [currentQ, isAnswered, paused, reportTarget, soundEnabled]);
+  }, [currentQ, untimed, isAnswered, paused, reportTarget, freezeRemaining, soundEnabled]);
 
   // Auto-timeout trigger
   useEffect(() => {
-    if (!currentQ || isAnswered || paused || reportTarget) return;
+    if (!currentQ || untimed || isAnswered || paused || reportTarget) return;
     if (remaining <= 0) {
       submitAnswer(null);
     }
-  }, [remaining, currentQ, isAnswered, paused, reportTarget, submitAnswer]);
+  }, [remaining, currentQ, untimed, isAnswered, paused, reportTarget, submitAnswer]);
 
   // Keyboard shortcuts: 1-4 / A-D to answer, Enter/Space for next, Esc/P for pause
   useEffect(() => {
@@ -213,8 +272,9 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
   }
 
   const catMeta = CATEGORY_META[currentQ.category];
-  const timeRatio = Math.max(0, Math.min(1, remaining / currentQ.timeLimit));
-  const timerUrgent = remaining <= 3.5;
+  const timeRatio = untimed ? 1 : Math.max(0, Math.min(1, remaining / currentQ.timeLimit));
+  const timerUrgent = !untimed && remaining <= 3.5;
+  const isBookmarked = bookmarkedIds.includes(currentQ.id);
 
   return (
     <div className="min-h-screen flex flex-col max-w-3xl mx-auto px-4 md:px-6 py-4 md:py-6">
@@ -284,8 +344,28 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
             {catMeta.name} · {DIFF_LABELS[currentQ.difficulty]}
             {currentQ.isTrap ? ' · Jebakan' : ''}
           </span>
-          <span className={!isAnswered && timerUrgent ? 'text-[#FF5C8A]' : 'text-slate-700 dark:text-slate-200'}>
-            {isAnswered ? 'Dijawab' : `${Math.ceil(remaining)} dtk`}
+          <span
+            className={
+              isAnswered
+                ? currentResult.isCorrect
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+                : untimed
+                  ? 'text-slate-500 dark:text-slate-400'
+                  : freezeRemaining > 0
+                    ? 'text-sky-600 dark:text-sky-400'
+                    : timerUrgent
+                      ? 'text-[#FF5C8A]'
+                      : 'text-slate-700 dark:text-slate-200'
+            }
+          >
+            {isAnswered
+              ? 'Dijawab'
+              : untimed
+                ? 'Tanpa Timer'
+                : freezeRemaining > 0
+                  ? `Beku · ${Math.ceil(freezeRemaining)} dtk`
+                  : `${Math.ceil(remaining)} dtk`}
           </span>
         </div>
         <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-900/20 dark:border-slate-700 overflow-hidden">
@@ -297,15 +377,70 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
                 ? currentResult.isCorrect
                   ? '#10B981'
                   : '#F43F5E'
-                : timerUrgent
-                  ? '#FF5C8A'
-                  : remaining / currentQ.timeLimit < 0.5
-                    ? '#FACC15'
-                    : '#2563EB',
+                : untimed
+                  ? '#94A3B8'
+                  : freezeRemaining > 0
+                    ? '#0EA5E9'
+                    : timerUrgent
+                      ? '#FF5C8A'
+                      : remaining / currentQ.timeLimit < 0.5
+                        ? '#FACC15'
+                        : '#2563EB',
             }}
             className="h-full w-full transition-transform duration-100 ease-linear"
           />
         </div>
+      </div>
+
+      {/* Power-Ups Bar (1x use per session each) */}
+      <div className="mt-3.5 grid grid-cols-3 gap-2.5" aria-label="Power-up permainan">
+        <button
+          type="button"
+          disabled={!powerUps.fifty_fifty || isAnswered}
+          onClick={() => handleUsePowerUp('fifty_fifty')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-extrabold border-2 transition cursor-pointer disabled:cursor-not-allowed ${
+            powerUps.fifty_fifty && !isAnswered
+              ? 'bg-purple-50 dark:bg-purple-950/60 border-[#A855F7] text-[#7E22CE] dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-900/70'
+              : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600 line-through'
+          }`}
+        >
+          <Scissors className="w-3.5 h-3.5 shrink-0" />
+          <span>50/50</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!powerUps.freeze || isAnswered || untimed}
+          onClick={() => handleUsePowerUp('freeze')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-extrabold border-2 transition cursor-pointer disabled:cursor-not-allowed ${
+            untimed
+              ? 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600'
+              : freezeRemaining > 0
+                ? 'bg-sky-500 border-sky-700 text-white animate-pulse'
+                : powerUps.freeze && !isAnswered
+                  ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 text-sky-700 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/70'
+                  : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600 line-through'
+          }`}
+        >
+          <Snowflake className="w-3.5 h-3.5 shrink-0" />
+          <span>{untimed ? 'Santai' : freezeRemaining > 0 ? `${Math.ceil(freezeRemaining)}d` : 'Freeze +5d'}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!powerUps.double_points || isAnswered}
+          onClick={() => handleUsePowerUp('double_points')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-extrabold border-2 transition cursor-pointer disabled:cursor-not-allowed ${
+            doubleActive
+              ? 'bg-[#FACC15] border-[#CA8A04] text-[#111827] ring-2 ring-[#FACC15]/50'
+              : powerUps.double_points && !isAnswered
+                ? 'bg-amber-50 dark:bg-amber-950/50 border-[#FACC15] text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/70'
+                : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600 line-through'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>{doubleActive ? '2x Aktif!' : '2x Poin'}</span>
+        </button>
       </div>
 
       {/* Main Question Card */}
@@ -320,14 +455,38 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
             className={shakeCard ? 'animate-shake' : ''}
           >
             <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 md:p-8 hah-card-shadow-soft">
-              <h1 className="font-display font-extrabold text-xl sm:text-2xl md:text-[26px] leading-snug text-slate-900 dark:text-white">
-                {currentQ.question}
-              </h1>
+              {currentQ.flagIso && (
+                <div className="mb-5 flex justify-center">
+                  <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <FlagIcon iso={currentQ.flagIso} size="xl" />
+                  </div>
+                </div>
+              )}
+              <div className="flex items-start justify-between gap-3">
+                <h1 className="font-display font-extrabold text-xl sm:text-2xl md:text-[26px] leading-snug text-slate-900 dark:text-white flex-1">
+                  {currentQ.question}
+                </h1>
+                {onToggleBookmark && !currentQ.id.startsWith('world-') && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleBookmark(currentQ.id)}
+                    aria-label={isBookmarked ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                    className={`w-10 h-10 rounded-xl border inline-flex items-center justify-center shrink-0 cursor-pointer transition ${
+                      isBookmarked
+                        ? 'bg-[#FACC15] border-[#CA8A04] text-[#111827]'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-[#2563EB]'
+                    }`}
+                  >
+                    <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+                  </button>
+                )}
+              </div>
 
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {currentQ.options.map((opt, optIdx) => {
                   const isCorrectOpt = optIdx === currentQ.correctIndex;
                   const isSelected = currentResult?.selectedIndex === optIdx;
+                  const isEliminated = eliminatedOptions.includes(optIdx);
 
                   let styleClass =
                     'bg-slate-50 dark:bg-slate-800/80 border-slate-900/15 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:border-[#2563EB] hover:bg-blue-50/70 dark:hover:bg-blue-950/40';
@@ -346,16 +505,19 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
                       styleClass =
                         'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 opacity-75';
                     }
+                  } else if (isEliminated) {
+                    styleClass =
+                      'bg-slate-100/60 dark:bg-slate-900/40 border-dashed border-slate-300 dark:border-slate-800 text-slate-400 dark:text-slate-600 opacity-45 line-through';
                   }
 
                   return (
                     <button
                       key={optIdx}
                       type="button"
-                      disabled={isAnswered}
+                      disabled={isAnswered || isEliminated}
                       onClick={() => submitAnswer(optIdx)}
                       className={`min-h-[58px] w-full text-left rounded-2xl border-2 px-4 py-3 flex items-center gap-3 transition-colors hah-btn-press ${
-                        isAnswered ? 'cursor-default' : 'cursor-pointer'
+                        isAnswered || isEliminated ? 'cursor-default' : 'cursor-pointer'
                       } ${styleClass}`}
                     >
                       <span
@@ -411,6 +573,7 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
                       +{currentResult.totalPoints} poin
                       {currentResult.speedBonus > 0 ? ` (cepat +${currentResult.speedBonus})` : ''}
                       {currentResult.comboBonus > 0 ? ` (combo +${currentResult.comboBonus})` : ''}
+                      {doubleUsedOnCurrent ? ' · 2x Poin!' : ''}
                     </p>
                   )}
                 </div>

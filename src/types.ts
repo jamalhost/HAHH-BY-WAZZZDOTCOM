@@ -6,29 +6,65 @@ export type CategoryId =
   | 'observasi'
   | 'refleks'
   | 'umum'
-  | 'kata';
+  | 'kata'
+  | 'sains'
+  | 'sejarah'
+  | 'matematika'
+  | 'random';
 
 export type Difficulty = 'mudah' | 'sedang' | 'sulit';
 
+export type SoloPlayMode = 'solo' | 'daily' | 'survival' | 'trap' | 'speed' | 'mix' | 'practice';
+
 export type GameModeId =
-  | 'solo'
-  | 'daily'
-  | 'survival'
-  | 'trap'
+  | SoloPlayMode
+  | 'world'
   | 'duel'
   | 'party';
 
 export type PageRoute =
   | 'home'
   | 'modes'
+  | 'world'
   | 'multiplayer'
   | 'play'
   | 'results'
   | 'leaderboard'
   | 'profile'
   | 'friends'
+  | 'bookmarks'
+  | 'help'
   | 'settings'
   | 'admin';
+
+export type WorldContinent =
+  | 'Asia'
+  | 'Eropa'
+  | 'Afrika'
+  | 'Amerika Utara'
+  | 'Amerika Selatan'
+  | 'Oseania';
+
+export type WorldQuizKind = 'flag' | 'capital' | 'mix';
+
+export interface WorldCountry {
+  iso: string; // lowercase ISO 3166-1 alpha-2, e.g. 'jp', 'id'
+  name: string; // Indonesian name
+  nameEn: string; // English name
+  capital: string; // Capital city in Indonesian
+  continent: WorldContinent;
+  difficulty: Difficulty;
+  fact: string; // Short verified fact
+  specialStatus?: boolean;
+  active?: boolean;
+}
+
+export interface WorldSessionConfig {
+  kind: WorldQuizKind;
+  region: WorldContinent | 'semua';
+  count: 5 | 10 | 15 | 20 | 30;
+  difficulty: Difficulty | 'semua';
+}
 
 export interface Question {
   id: string;
@@ -41,15 +77,21 @@ export interface Question {
   timeLimit: number;
   isTrap?: boolean;
   active?: boolean;
+  tags?: string[];
+  flagIso?: string; // Optional ISO code when rendered in World Challenge
+  imageUrl?: string;
 }
 
 export interface CategoryMeta {
   id: CategoryId;
   name: string;
   shortName: string;
+  description: string;
   color: string;
   bgClass: string;
   textClass: string;
+  active?: boolean;
+  order?: number;
 }
 
 export interface AnswerResult {
@@ -71,7 +113,7 @@ export interface AnswerResult {
 
 export interface GameSessionSummary {
   id: string;
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: SoloPlayMode | 'world';
   categoryFilter: CategoryId | 'semua';
   difficultyFilter: Difficulty | 'semua';
   score: number;
@@ -86,6 +128,8 @@ export interface GameSessionSummary {
   isNewBest: boolean;
   playedAt: string;
   dailyKey?: string;
+  worldRegion?: WorldContinent | 'semua';
+  worldKind?: WorldQuizKind;
   answers: AnswerResult[];
   newlyUnlockedAchievements: string[];
 }
@@ -95,7 +139,18 @@ export interface AchievementDef {
   title: string;
   description: string;
   color: string;
-  iconKey: 'zap' | 'flame' | 'trophy' | 'target' | 'calendar' | 'shield' | 'skull' | 'star' | 'compass' | 'crown';
+  iconKey: 'zap' | 'flame' | 'trophy' | 'target' | 'calendar' | 'shield' | 'skull' | 'star' | 'compass' | 'crown' | 'globe';
+}
+
+export interface PlayerHistoryEntry {
+  id: string;
+  mode: SoloPlayMode | 'world';
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  maxCombo: number;
+  playedAt: string;
+  category?: CategoryId | 'semua';
 }
 
 export interface PlayerProgress {
@@ -104,7 +159,7 @@ export interface PlayerProgress {
   friendCode: string;
   xp: number;
   bestScore: number;
-  bestByMode: Record<'solo' | 'daily' | 'survival' | 'trap', number>;
+  bestByMode: Record<'solo' | 'daily' | 'survival' | 'trap' | 'speed' | 'mix' | 'world' | 'practice', number>;
   gamesPlayed: number;
   totalCorrect: number;
   totalAnswered: number;
@@ -114,15 +169,15 @@ export interface PlayerProgress {
   lastDailyScore: number | null;
   unlockedAchievements: string[];
   categoriesPlayed: CategoryId[];
-  history: Array<{
-    id: string;
-    mode: 'solo' | 'daily' | 'survival' | 'trap';
+  bookmarkedIds: string[];
+  recentQuestionIds: string[];
+  dailyHistory: Array<{
+    dateKey: string;
     score: number;
     correctCount: number;
     totalQuestions: number;
-    maxCombo: number;
-    playedAt: string;
   }>;
+  history: PlayerHistoryEntry[];
   pendingSyncEntries: Array<{
     id: string;
     mode: 'solo' | 'daily' | 'survival' | 'trap';
@@ -134,6 +189,7 @@ export interface PlayerProgress {
     dailyKey?: string;
     createdAtIso: string;
   }>;
+  tutorialSeen: boolean;
 }
 
 export interface LeaderboardEntry {
@@ -209,6 +265,26 @@ export interface DailyChallengeConfig {
   bonusXp: number;
 }
 
+export interface AdminLogEntry {
+  id: string;
+  adminEmail: string;
+  action: string;
+  target: string;
+  timestampIso: string;
+}
+
+export interface RemoteAppSettings {
+  appName: string;
+  tagline: string;
+  maintenanceMode: boolean;
+  bannerHeadline: string;
+  bannerSubtitle: string;
+  featuredMode: GameModeId;
+  defaultDailyCount: number;
+  survivalLives: number;
+  speedTimerSec: number;
+}
+
 export type MultiplayerMode = 'duel' | 'party';
 export type RoomStatus = 'waiting' | 'playing' | 'finished';
 
@@ -245,4 +321,3 @@ export interface RoomPlayer {
   joinedAt?: unknown;
   updatedAt?: unknown;
 }
-

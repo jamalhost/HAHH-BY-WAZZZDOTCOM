@@ -43,7 +43,7 @@ service cloud.firestore {
     }
 
     function isValidCategory(cat) {
-      return cat in ['logika', 'absurd', 'budaya', 'meme', 'observasi', 'refleks', 'umum', 'kata'];
+      return cat in ['logika', 'absurd', 'budaya', 'meme', 'observasi', 'refleks', 'umum', 'kata', 'sains', 'sejarah', 'matematika', 'random'];
     }
 
     function isValidCategoryFilter(cat) {
@@ -95,7 +95,7 @@ service cloud.firestore {
     }
 
     function maxAllowedScore(correctCount) {
-      return correctCount * 150 + int(correctCount / 3) * 50 + int(correctCount / 5) * 100;
+      return correctCount * 150 + int(correctCount / 3) * 50 + int(correctCount / 5) * 100 + (correctCount >= 1 ? 150 : 0);
     }
 
     function isValidLeaderboardEntry(data) {
@@ -234,6 +234,49 @@ service cloud.firestore {
         && data.ready is bool
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidCountry(data, iso) {
+      return data.keys().hasAll(['iso', 'name', 'nameEn', 'capital', 'continent', 'difficulty', 'fact', 'specialStatus', 'active', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['iso', 'name', 'nameEn', 'capital', 'continent', 'difficulty', 'fact', 'specialStatus', 'active', 'updatedBy', 'updatedAt'])
+        && data.iso == iso
+        && iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 80
+        && data.capital is string && data.capital.size() >= 1 && data.capital.size() <= 80
+        && data.continent in ['Asia', 'Eropa', 'Afrika', 'Amerika Utara', 'Amerika Selatan', 'Oseania']
+        && isValidDifficulty(data.difficulty)
+        && data.fact is string && data.fact.size() <= 280
+        && data.specialStatus is bool
+        && data.active is bool
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll(['appName', 'tagline', 'maintenanceMode', 'bannerHeadline', 'bannerSubtitle', 'featuredMode', 'defaultDailyCount', 'survivalLives', 'speedTimerSec', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['appName', 'tagline', 'maintenanceMode', 'bannerHeadline', 'bannerSubtitle', 'featuredMode', 'defaultDailyCount', 'survivalLives', 'speedTimerSec', 'updatedBy', 'updatedAt'])
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 40
+        && data.tagline is string && data.tagline.size() <= 80
+        && data.maintenanceMode is bool
+        && data.bannerHeadline is string && data.bannerHeadline.size() <= 120
+        && data.bannerSubtitle is string && data.bannerSubtitle.size() <= 240
+        && data.featuredMode in ['solo', 'daily', 'survival', 'trap', 'speed', 'mix', 'practice', 'world', 'duel', 'party']
+        && data.defaultDailyCount is int && data.defaultDailyCount >= 5 && data.defaultDailyCount <= 30
+        && data.survivalLives is int && data.survivalLives >= 1 && data.survivalLives <= 5
+        && data.speedTimerSec is int && data.speedTimerSec >= 5 && data.speedTimerSec <= 15
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['adminEmail', 'action', 'target', 'timestampIso', 'createdAt'])
+        && data.keys().hasOnly(['adminEmail', 'action', 'target', 'timestampIso', 'createdAt'])
+        && data.adminEmail is string && data.adminEmail.size() >= 1 && data.adminEmail.size() <= 120
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.target is string && data.target.size() <= 160
+        && data.timestampIso is string && data.timestampIso.size() <= 40
+        && data.createdAt == request.time;
     }
 
     // 1. Admin Registry (read-only for owner/admin; managed via console/backend)
@@ -471,6 +514,29 @@ service cloud.firestore {
           && (isAdmin() || (isVerifiedUser() && isOwner(playerId)
             && get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'waiting'));
       }
+    }
+
+    // 12. World Challenge Country Overrides
+    match /countries/{iso} {
+      allow get: if iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$');
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isAdmin() && isValidCountry(incoming(), iso);
+      allow delete: if isAdmin() && iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$');
+    }
+
+    // 13. Global App Settings
+    match /appSettings/{docId} {
+      allow get: if docId == 'main';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && docId == 'main' && isValidAppSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 14. Immutable Admin Audit Logs
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAdminLog(incoming());
+      allow update, delete: if false;
     }
   }
 }

@@ -1,5 +1,18 @@
 import React, { useState } from 'react';
-import { Moon, RefreshCw, Shield, Sun, Trash2, Volume2, VolumeX } from 'lucide-react';
+import {
+  Bell,
+  Globe,
+  HelpCircle,
+  Moon,
+  Music,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { PageRoute, PlayerProgress } from '../types';
 import { AppSettings } from '../game/storage';
 import { playCorrectSound } from '../game/sound';
@@ -15,6 +28,7 @@ interface SettingsPageProps {
   onSyncNow: () => void;
   onResetProgress: () => void;
   onNavigate: (route: PageRoute) => void;
+  onOpenTutorial?: () => void;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
@@ -27,6 +41,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onSyncNow,
   onResetProgress,
   onNavigate,
+  onOpenTutorial,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -37,7 +52,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           Pengaturan
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-          Atur tema, suara, pemasangan aplikasi offline, dan sinkronisasi progres.
+          Atur tema, suara, musik latar, animasi, bahasa, dan sinkronisasi progres.
         </p>
       </div>
 
@@ -105,6 +120,95 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </button>
           </div>
         </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Music className="w-5 h-5 text-[#A855F7]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Musik Latar</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Loop nada santai lembut saat bermain (Web Audio).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ musicEnabled: !settings.musicEnabled })}
+            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+              settings.musicEnabled
+                ? 'bg-[#A855F7] text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {settings.musicEnabled ? 'Aktif' : 'Mati'}
+          </button>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Sparkles className="w-5 h-5 text-[#FACC15]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Efek Animasi</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Matikan jika perangkat terasa berat atau ingin hemat baterai.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ animationsEnabled: !settings.animationsEnabled })}
+            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+              settings.animationsEnabled
+                ? 'bg-[#2563EB] text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {settings.animationsEnabled ? 'Aktif' : 'Ringan'}
+          </button>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Globe className="w-5 h-5 text-cyan-600" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Bahasa Antarmuka</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Bahasa utama soal adalah Indonesia. Label UI bisa disesuaikan.
+              </p>
+            </div>
+          </div>
+          <select
+            value={settings.language}
+            onChange={(e) => onUpdateSettings({ language: e.target.value as 'id' | 'en' })}
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+          >
+            <option value="id">Indonesia (ID)</option>
+            <option value="en">English Labels (EN)</option>
+          </select>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Bell className="w-5 h-5 text-[#FF5C8A]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Pengingat Daily HAH?!</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Preferensi pengingat lokal untuk menjaga streak harianmu.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ dailyReminder: !settings.dailyReminder })}
+            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+              settings.dailyReminder
+                ? 'bg-[#FF5C8A] text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {settings.dailyReminder ? 'Aktif' : 'Nonaktif'}
+          </button>
+        </div>
       </section>
 
       {/* PWA Install & Offline Sync */}
@@ -114,7 +218,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             Aplikasi Offline (PWA)
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Pasang HAH?! di layar utama agar bisa main Mode Solo meski tanpa koneksi internet. Multiplayer online tidak berjalan saat offline.
+            Pasang HAH?! di layar utama agar bisa main Solo, World Challenge, dan Bank Soal tanpa internet. Multiplayer online tidak berjalan saat offline.
           </p>
           <div className="mt-3">
             <PWAInstallButton />
@@ -143,15 +247,45 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       </section>
 
-      {/* Admin & Danger Zone */}
+      {/* Help, Admin & Danger Zone */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <HelpCircle className="w-5 h-5 text-[#2563EB]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Bantuan, FAQ & Feedback</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Panduan cara main, aturan skor, dan kirim masukan langsung.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={onOpenTutorial}
+                className="rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+              >
+                Tutorial
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('help')}
+              className="rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2.5 cursor-pointer"
+            >
+              Buka
+            </button>
+          </div>
+        </div>
+
         <div className="p-5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Shield className="w-5 h-5 text-[#A855F7]" />
             <div>
               <p className="font-bold text-sm text-slate-900 dark:text-white">Dashboard Admin</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Kelola soal, Daily HAH?!, laporan, dan pengumuman.
+                Kelola soal, database negara, Daily HAH?!, laporan, dan pengumuman.
               </p>
             </div>
           </div>
@@ -170,7 +304,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div>
               <p className="font-bold text-sm text-slate-900 dark:text-white">Reset Data Lokal</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Hapus skor terbaik, XP, dan riwayat di perangkat ini.
+                Hapus skor terbaik, XP, bookmark, dan riwayat di perangkat ini.
               </p>
             </div>
           </div>
@@ -196,7 +330,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               Yakin Reset Data Lokal?
             </h3>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              Skor lokal, combo terbaik, XP, dan pencapaian di browser ini akan dikembalikan ke nol.
+              Skor lokal, combo terbaik, XP, bookmark, dan pencapaian di browser ini akan dikembalikan ke nol.
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3">
               <button

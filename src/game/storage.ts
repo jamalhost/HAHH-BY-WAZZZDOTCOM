@@ -9,14 +9,18 @@ const LOCAL_LEADERBOARD_KEY = 'hah_local_leaderboard_v1';
 export interface AppSettings {
   theme: 'light' | 'dark';
   soundEnabled: boolean;
+  musicEnabled: boolean;
+  animationsEnabled: boolean;
   vibrationEnabled: boolean;
+  language: 'id' | 'en';
+  dailyReminder: boolean;
 }
 
 export interface LocalScoreRow {
   id: string;
   displayName: string;
   avatarId: string;
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: 'solo' | 'daily' | 'survival' | 'trap' | 'speed' | 'mix' | 'world' | 'practice';
   score: number;
   correctCount: number;
   totalQuestions: number;
@@ -38,6 +42,10 @@ export function createDefaultProgress(): PlayerProgress {
       daily: 0,
       survival: 0,
       trap: 0,
+      speed: 0,
+      mix: 0,
+      world: 0,
+      practice: 0,
     },
     gamesPlayed: 0,
     totalCorrect: 0,
@@ -48,8 +56,12 @@ export function createDefaultProgress(): PlayerProgress {
     lastDailyScore: null,
     unlockedAchievements: [],
     categoriesPlayed: [],
+    bookmarkedIds: [],
+    recentQuestionIds: [],
+    dailyHistory: [],
     history: [],
     pendingSyncEntries: [],
+    tutorialSeen: false,
   };
 }
 
@@ -69,10 +81,14 @@ export function loadProgress(): PlayerProgress {
       },
       unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
       categoriesPlayed: Array.isArray(parsed.categoriesPlayed) ? parsed.categoriesPlayed : [],
-      history: Array.isArray(parsed.history) ? parsed.history.slice(0, 30) : [],
+      bookmarkedIds: Array.isArray(parsed.bookmarkedIds) ? parsed.bookmarkedIds.slice(0, 200) : [],
+      recentQuestionIds: Array.isArray(parsed.recentQuestionIds) ? parsed.recentQuestionIds.slice(-120) : [],
+      dailyHistory: Array.isArray(parsed.dailyHistory) ? parsed.dailyHistory.slice(0, 30) : [],
+      history: Array.isArray(parsed.history) ? parsed.history.slice(0, 40) : [],
       pendingSyncEntries: Array.isArray(parsed.pendingSyncEntries)
         ? parsed.pendingSyncEntries.slice(0, 20)
         : [],
+      tutorialSeen: Boolean(parsed.tutorialSeen),
     };
   } catch {
     return createDefaultProgress();
@@ -102,9 +118,16 @@ export function clearProgress(): PlayerProgress {
 }
 
 export function loadSettings(): AppSettings {
-  if (typeof window === 'undefined') {
-    return { theme: 'light', soundEnabled: true, vibrationEnabled: true };
-  }
+  const defaults: AppSettings = {
+    theme: 'light',
+    soundEnabled: true,
+    musicEnabled: false,
+    animationsEnabled: true,
+    vibrationEnabled: true,
+    language: 'id',
+    dailyReminder: false,
+  };
+  if (typeof window === 'undefined') return defaults;
   try {
     const savedTheme = window.localStorage.getItem(THEME_KEY);
     const raw = window.localStorage.getItem(SETTINGS_KEY);
@@ -118,17 +141,22 @@ export function loadSettings(): AppSettings {
           : 'light';
 
     if (!raw) {
-      return { theme: defaultTheme, soundEnabled: true, vibrationEnabled: true };
+      return { ...defaults, theme: defaultTheme };
     }
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : defaultTheme,
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : false,
+      animationsEnabled:
+        typeof parsed.animationsEnabled === 'boolean' ? parsed.animationsEnabled : true,
       vibrationEnabled:
         typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : true,
+      language: parsed.language === 'en' ? 'en' : 'id',
+      dailyReminder: Boolean(parsed.dailyReminder),
     };
   } catch {
-    return { theme: 'light', soundEnabled: true, vibrationEnabled: true };
+    return defaults;
   }
 }
 
@@ -158,7 +186,7 @@ export function loadLocalLeaderboard(): LocalScoreRow[] {
     const raw = window.localStorage.getItem(LOCAL_LEADERBOARD_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, 50) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 80) : [];
   } catch {
     return [];
   }
@@ -168,7 +196,7 @@ export function addLocalLeaderboardRow(row: LocalScoreRow): LocalScoreRow[] {
   const existing = loadLocalLeaderboard();
   const next = [row, ...existing]
     .sort((a, b) => b.score - a.score)
-    .slice(0, 50);
+    .slice(0, 80);
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(next));

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Globe, HardDrive, Loader2, RefreshCw, Trophy } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, Clock, Globe, HardDrive, Loader2, RefreshCw, Trophy } from 'lucide-react';
 import { LeaderboardEntry } from '../types';
 import { getTodayKey } from '../game/engine';
 import { LocalScoreRow } from '../game/storage';
@@ -9,34 +9,57 @@ import { AvatarBadge } from '../components/AvatarBadge';
 interface LeaderboardPageProps {
   localScores: LocalScoreRow[];
   isOnline: boolean;
-  onStartPlay: (mode: 'solo' | 'daily' | 'survival' | 'trap') => void;
+  onStartPlay: (mode: 'solo' | 'daily' | 'survival' | 'trap' | 'speed' | 'mix' | 'world') => void;
 }
 
-const MODES: Array<{ id: 'solo' | 'daily' | 'survival' | 'trap'; label: string }> = [
-  { id: 'solo', label: 'Solo' },
-  { id: 'daily', label: 'Daily' },
-  { id: 'survival', label: 'Survival' },
-  { id: 'trap', label: 'Jebakan' },
+type LeaderboardModeTab = 'solo' | 'daily' | 'survival' | 'trap' | 'speed' | 'mix' | 'world';
+type LeaderboardScope = 'daily' | 'weekly' | 'global' | 'local';
+
+const MODES: Array<{ id: LeaderboardModeTab; label: string; globalSupported: boolean }> = [
+  { id: 'solo', label: 'Solo', globalSupported: true },
+  { id: 'daily', label: 'Daily', globalSupported: true },
+  { id: 'survival', label: 'Survival', globalSupported: true },
+  { id: 'trap', label: 'Jebakan', globalSupported: true },
+  { id: 'speed', label: 'Speed', globalSupported: false },
+  { id: 'mix', label: 'Mix', globalSupported: false },
+  { id: 'world', label: 'World', globalSupported: false },
 ];
+
+function extractTimestampMs(value: unknown): number | null {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    const t = Date.parse(value);
+    return Number.isNaN(t) ? null : t;
+  }
+  if (typeof value === 'object' && value !== null) {
+    const maybeTs = value as { toMillis?: () => number; seconds?: number };
+    if (typeof maybeTs.toMillis === 'function') return maybeTs.toMillis();
+    if (typeof maybeTs.seconds === 'number') return maybeTs.seconds * 1000;
+  }
+  return null;
+}
 
 export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
   localScores,
   isOnline,
   onStartPlay,
 }) => {
-  const [mode, setMode] = useState<'solo' | 'daily' | 'survival' | 'trap'>('solo');
-  const [scope, setScope] = useState<'global' | 'local'>(isOnline ? 'global' : 'local');
+  const [mode, setMode] = useState<LeaderboardModeTab>('solo');
+  const [scope, setScope] = useState<LeaderboardScope>(isOnline ? 'global' : 'local');
   const [remoteRows, setRemoteRows] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const loadGlobal = async (targetMode: typeof mode) => {
-    if (!isOnline) {
+  const selectedModeMeta = MODES.find((m) => m.id === mode) ?? MODES[0];
+
+  const loadGlobal = async (targetMode: LeaderboardModeTab) => {
+    if (!isOnline || !['solo', 'daily', 'survival', 'trap'].includes(targetMode)) {
       setRemoteRows([]);
       return;
     }
     setLoading(true);
     try {
-      const data = await fetchLeaderboard(targetMode, targetMode === 'daily' ? getTodayKey() : undefined);
+      const m = targetMode as 'solo' | 'daily' | 'survival' | 'trap';
+      const data = await fetchLeaderboard(m, m === 'daily' ? getTodayKey() : undefined);
       setRemoteRows(data);
     } finally {
       setLoading(false);
@@ -44,67 +67,94 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
   };
 
   useEffect(() => {
-    if (scope === 'global') {
+    if (scope !== 'local' && selectedModeMeta.globalSupported) {
       loadGlobal(mode);
+    } else if (!selectedModeMeta.globalSupported) {
+      setRemoteRows([]);
     }
-  }, [mode, scope, isOnline]);
+  }, [mode, scope, isOnline, selectedModeMeta.globalSupported]);
 
-  const localFiltered: LeaderboardEntry[] = localScores
-    .filter((row) => row.mode === mode)
-    .map((row) => ({
-      id: row.id,
-      uid: 'local',
-      displayName: row.displayName,
-      avatarId: row.avatarId,
-      mode: row.mode,
-      score: row.score,
-      correctCount: row.correctCount,
-      totalQuestions: row.totalQuestions,
-      maxCombo: row.maxCombo,
-      durationSec: row.durationSec,
-      dailyKey: row.dailyKey,
-      isLocal: true,
-    }));
+  const displayedRows = useMemo(() => {
+    const nowMs = Date.now();
+    const todayKey = getTodayKey();
+    const weekAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
 
-  const rows = scope === 'global' ? remoteRows : localFiltered;
+    if (scope === 'local' || !selectedModeMeta.globalSupported) {
+      return localScores
+        .filter((row) => row.mode === mode)
+        .map((row) => ({
+          id: row.id,
+          uid: 'local',
+          displayName: row.displayName,
+          avatarId: row.avatarId,
+          mode: (['solo', 'daily', 'survival', 'trap'].includes(row.mode)
+            ? row.mode
+            : 'solo') as 'solo' | 'daily' | 'survival' | 'trap',
+          score: row.score,
+          correctCount: row.correctCount,
+          totalQuestions: row.totalQuestions,
+          maxCombo: row.maxCombo,
+          durationSec: row.durationSec,
+          dailyKey: row.dailyKey,
+          createdAt: row.playedAt,
+          isLocal: true,
+        }));
+    }
+
+    if (scope === 'daily') {
+      return remoteRows.filter((row) => {
+        if (row.dailyKey === todayKey) return true;
+        const ms = extractTimestampMs(row.createdAt);
+        if (!ms) return false;
+        return getTodayKey(new Date(ms)) === todayKey;
+      });
+    }
+
+    if (scope === 'weekly') {
+      return remoteRows.filter((row) => {
+        const ms = extractTimestampMs(row.createdAt);
+        return ms === null ? true : ms >= weekAgoMs;
+      });
+    }
+
+    return remoteRows;
+  }, [scope, mode, localScores, remoteRows, selectedModeMeta.globalSupported]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="font-display font-extrabold text-2xl md:text-3xl text-slate-900 dark:text-white">
             Papan Peringkat
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            Bandingkan skormu dengan pemain lain atau pantau rekor lokal di perangkat ini.
+            Pantau peringkat harian, mingguan, global, serta rekor lokal di perangkat ini.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-200/70 dark:bg-slate-800 self-start">
-          <button
-            type="button"
-            onClick={() => setScope('global')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-              scope === 'global'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            Global
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope('local')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-              scope === 'local'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <HardDrive className="w-3.5 h-3.5" />
-            Lokal
-          </button>
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-slate-200/70 dark:bg-slate-800 self-start">
+          {(
+            [
+              { id: 'daily', label: 'Harian', Icon: Calendar },
+              { id: 'weekly', label: 'Mingguan', Icon: Clock },
+              { id: 'global', label: 'Global', Icon: Globe },
+              { id: 'local', label: 'Lokal', Icon: HardDrive },
+            ] as const
+          ).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setScope(id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                scope === id
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -125,7 +175,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
           </button>
         ))}
 
-        {scope === 'global' && isOnline && (
+        {scope !== 'local' && selectedModeMeta.globalSupported && isOnline && (
           <button
             type="button"
             onClick={() => loadGlobal(mode)}
@@ -137,6 +187,12 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
         )}
       </div>
 
+      {!selectedModeMeta.globalSupported && scope !== 'local' && (
+        <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-4 py-3 text-xs font-medium text-blue-900 dark:text-blue-200">
+          Skor mode <strong>{selectedModeMeta.label}</strong> saat ini disimpan sebagai rekor lokal di perangkat ini.
+        </div>
+      )}
+
       {/* List Container */}
       <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 overflow-hidden hah-card-shadow-soft">
         {loading ? (
@@ -144,18 +200,18 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
             <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
             <p className="text-sm font-medium">Memuat skor global...</p>
           </div>
-        ) : rows.length === 0 ? (
+        ) : displayedRows.length === 0 ? (
           <div className="py-14 px-6 text-center">
             <Trophy className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
             <h2 className="mt-3 font-display font-extrabold text-lg text-slate-900 dark:text-white">
-              {scope === 'global' && !isOnline
+              {scope !== 'local' && selectedModeMeta.globalSupported && !isOnline
                 ? 'Sedang Offline'
                 : 'Belum Ada Skor Tercatat'}
             </h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-              {scope === 'global' && !isOnline
+              {scope !== 'local' && selectedModeMeta.globalSupported && !isOnline
                 ? 'Peringkat global butuh koneksi internet. Beralih ke tab Lokal untuk melihat skormu di perangkat ini.'
-                : 'Jadilah yang pertama mengisi papan peringkat di mode ini! Masuk Google untuk menyimpan skormu ke global.'}
+                : 'Jadilah yang pertama mengisi papan peringkat di mode ini!'}
             </p>
             <button
               type="button"
@@ -178,7 +234,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {rows.map((entry, idx) => {
+                {displayedRows.map((entry, idx) => {
                   const rank = idx + 1;
                   return (
                     <tr key={entry.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">

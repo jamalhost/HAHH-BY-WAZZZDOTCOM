@@ -28,7 +28,7 @@ test('local question bank has at least 200 unique valid Indonesian questions', (
     assert.ok(q.timeLimit >= 5 && q.timeLimit <= 30, `Unreasonable timeLimit on ${q.id}`);
     categories.add(q.category);
   }
-  assert.equal(categories.size, 8, 'Expected all 8 categories to be populated');
+  assert.equal(categories.size, 12, 'Expected all 12 categories to be populated');
 });
 
 test('scoring gives 100 base, up to 50 speed bonus, 50 at 3-combo, 100 at 5-combo', () => {
@@ -159,5 +159,5 @@ test('level, XP, achievements, and max score sanity check', () => {
   assert.ok(newly.includes('explorer'));
   assert.ok(newly.includes('veteran_10'));
 
-  assert.equal(maxTheoreticalScore(10, 10), 10 * 150 + 50 + 200);
+  assert.equal(maxTheoreticalScore(10, 10), 10 * 150 + 150 + 200 + 150);
 });

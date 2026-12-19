@@ -6,72 +6,141 @@ import {
   Difficulty,
   PlayerProgress,
   Question,
+  SoloPlayMode,
 } from '../types';
 
 export const CATEGORY_META: Record<CategoryId, CategoryMeta> = {
-  logika: {
-    id: 'logika',
-    name: 'Logika',
-    shortName: 'Logika',
-    color: '#2563EB',
-    bgClass: 'bg-blue-50 dark:bg-blue-950/60',
-    textClass: 'text-blue-700 dark:text-blue-300',
-  },
-  absurd: {
-    id: 'absurd',
-    name: 'Absurd',
-    shortName: 'Absurd',
-    color: '#FF5C8A',
-    bgClass: 'bg-pink-50 dark:bg-pink-950/60',
-    textClass: 'text-pink-700 dark:text-pink-300',
-  },
-  budaya: {
-    id: 'budaya',
-    name: 'Budaya +62',
-    shortName: 'Budaya +62',
-    color: '#FACC15',
-    bgClass: 'bg-yellow-50 dark:bg-yellow-950/60',
-    textClass: 'text-yellow-800 dark:text-yellow-300',
-  },
-  meme: {
-    id: 'meme',
-    name: 'Kultur Internet',
-    shortName: 'Internet',
-    color: '#A855F7',
-    bgClass: 'bg-purple-50 dark:bg-purple-950/60',
-    textClass: 'text-purple-700 dark:text-purple-300',
-  },
-  observasi: {
-    id: 'observasi',
-    name: 'Observasi',
-    shortName: 'Observasi',
-    color: '#0D9488',
-    bgClass: 'bg-teal-50 dark:bg-teal-950/60',
-    textClass: 'text-teal-700 dark:text-teal-300',
-  },
-  refleks: {
-    id: 'refleks',
-    name: 'Refleks',
-    shortName: 'Refleks',
-    color: '#EA580C',
-    bgClass: 'bg-orange-50 dark:bg-orange-950/60',
-    textClass: 'text-orange-700 dark:text-orange-300',
-  },
   umum: {
     id: 'umum',
     name: 'Pengetahuan Umum',
     shortName: 'Umum',
+    description: 'Fakta dunia, pengetahuan sehari-hari, dan wawasan luas.',
     color: '#4F46E5',
     bgClass: 'bg-indigo-50 dark:bg-indigo-950/60',
     textClass: 'text-indigo-700 dark:text-indigo-300',
+    active: true,
+    order: 1,
+  },
+  logika: {
+    id: 'logika',
+    name: 'Logika',
+    shortName: 'Logika',
+    description: 'Teka-teki nalar, pola deret, silogisme, dan jebakan pikiran.',
+    color: '#2563EB',
+    bgClass: 'bg-blue-50 dark:bg-blue-950/60',
+    textClass: 'text-blue-700 dark:text-blue-300',
+    active: true,
+    order: 2,
+  },
+  budaya: {
+    id: 'budaya',
+    name: 'Indonesia Banget',
+    shortName: 'Budaya +62',
+    description: 'Kuliner, adat, kebiasaan unik, dan humor khas masyarakat +62.',
+    color: '#CA8A04',
+    bgClass: 'bg-yellow-50 dark:bg-yellow-950/60',
+    textClass: 'text-yellow-800 dark:text-yellow-300',
+    active: true,
+    order: 3,
+  },
+  meme: {
+    id: 'meme',
+    name: 'Meme & Budaya Internet',
+    shortName: 'Internet',
+    description: 'Istilah viral, slang medsos, gaming, dan literasi digital.',
+    color: '#A855F7',
+    bgClass: 'bg-purple-50 dark:bg-purple-950/60',
+    textClass: 'text-purple-700 dark:text-purple-300',
+    active: true,
+    order: 4,
   },
   kata: {
     id: 'kata',
     name: 'Tebak Kata',
     shortName: 'Kata',
+    description: 'Anagram, kata baku KBBI, palindrom, dan peribahasa.',
     color: '#DB2777',
     bgClass: 'bg-rose-50 dark:bg-rose-950/60',
     textClass: 'text-rose-700 dark:text-rose-300',
+    active: true,
+    order: 5,
+  },
+  sains: {
+    id: 'sains',
+    name: 'Sains & Teknologi',
+    shortName: 'Sains & Tech',
+    description: 'Biologi, fisika, kimia, astronomi, dan dunia komputer modern.',
+    color: '#0891B2',
+    bgClass: 'bg-cyan-50 dark:bg-cyan-950/60',
+    textClass: 'text-cyan-700 dark:text-cyan-300',
+    active: true,
+    order: 6,
+  },
+  sejarah: {
+    id: 'sejarah',
+    name: 'Sejarah & Geografi',
+    shortName: 'Sejarah & Geo',
+    description: 'Peristiwa bersejarah, pahlawan, peta dunia, dan keajaiban alam.',
+    color: '#D97706',
+    bgClass: 'bg-amber-50 dark:bg-amber-950/60',
+    textClass: 'text-amber-800 dark:text-amber-300',
+    active: true,
+    order: 7,
+  },
+  matematika: {
+    id: 'matematika',
+    name: 'Matematika Ringan',
+    shortName: 'Matematika',
+    description: 'Hitung cepat, persentase, logika angka, dan geometri dasar.',
+    color: '#059669',
+    bgClass: 'bg-emerald-50 dark:bg-emerald-950/60',
+    textClass: 'text-emerald-700 dark:text-emerald-300',
+    active: true,
+    order: 8,
+  },
+  observasi: {
+    id: 'observasi',
+    name: 'Teliti & Observasi',
+    shortName: 'Observasi',
+    description: 'Uji kejelian mata menemukan pola, ejaan, dan detail tersembunyi.',
+    color: '#0D9488',
+    bgClass: 'bg-teal-50 dark:bg-teal-950/60',
+    textClass: 'text-teal-700 dark:text-teal-300',
+    active: true,
+    order: 9,
+  },
+  random: {
+    id: 'random',
+    name: 'Random Knowledge',
+    shortName: 'Random',
+    description: 'Fakta unik tak terduga dari berbagai topik seru di dunia.',
+    color: '#7C3AED',
+    bgClass: 'bg-violet-50 dark:bg-violet-950/60',
+    textClass: 'text-violet-700 dark:text-violet-300',
+    active: true,
+    order: 10,
+  },
+  absurd: {
+    id: 'absurd',
+    name: 'Absurd',
+    shortName: 'Absurd',
+    description: 'Pertanyaan kocak di luar nalar yang penuh plot twist.',
+    color: '#FF5C8A',
+    bgClass: 'bg-pink-50 dark:bg-pink-950/60',
+    textClass: 'text-pink-700 dark:text-pink-300',
+    active: true,
+    order: 11,
+  },
+  refleks: {
+    id: 'refleks',
+    name: 'Refleks',
+    shortName: 'Refleks',
+    description: 'Soal cepat berwaktu singkat yang menguji fokus instan.',
+    color: '#EA580C',
+    bgClass: 'bg-orange-50 dark:bg-orange-950/60',
+    textClass: 'text-orange-700 dark:text-orange-300',
+    active: true,
+    order: 12,
   },
 };
 
@@ -84,12 +153,14 @@ export const AVATAR_OPTIONS = [
   { id: 'alien', label: 'Otak Alien', bg: '#0D9488', fg: '#FFFFFF', glyph: '👽' },
   { id: 'roket', label: 'Gas Terus', bg: '#111827', fg: '#FACC15', glyph: '🚀' },
   { id: 'mie', label: 'Anak Kos', bg: '#EA580C', fg: '#FFFFFF', glyph: '🍜' },
+  { id: 'globe', label: 'Explorer Dunia', bg: '#0284C7', fg: '#FFFFFF', glyph: '🌍' },
+  { id: 'piala', label: 'Juara Kuis', bg: '#CA8A04', fg: '#FFFFFF', glyph: '🏆' },
 ];
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'first_game',
-    title: 'Baru Ngetes',
+    title: 'First Play',
     description: 'Selesaikan ronde pertamamu di HAH?!',
     color: '#2563EB',
     iconKey: 'zap',
@@ -110,24 +181,38 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   {
     id: 'perfect_round',
-    title: 'Plot Twist Master',
-    description: 'Jawab benar 100% dalam 1 ronde (min. 7 soal).',
+    title: 'Perfect Round',
+    description: 'Jawab benar 100% dalam 1 ronde (min. 5 soal).',
     color: '#FACC15',
     iconKey: 'trophy',
   },
   {
     id: 'score_1000',
-    title: 'Tembus Seribu',
+    title: 'Quiz Champion',
     description: 'Cetak skor 1.000+ dalam satu permainan.',
     color: '#A855F7',
     iconKey: 'target',
   },
   {
     id: 'daily_player',
-    title: 'Rutin Absen',
+    title: 'Daily Streak',
     description: 'Selesaikan tantangan Daily HAH?!',
     color: '#0D9488',
     iconKey: 'calendar',
+  },
+  {
+    id: 'speed_master',
+    title: 'Speed Master',
+    description: 'Selesaikan Speed Quiz dengan akurasi minimal 70%.',
+    color: '#2563EB',
+    iconKey: 'zap',
+  },
+  {
+    id: 'geography_explorer',
+    title: 'Geography Explorer',
+    description: 'Selesaikan ronde World Challenge (Bendera/Ibu Kota).',
+    color: '#0891B2',
+    iconKey: 'globe',
   },
   {
     id: 'trap_survivor',
@@ -139,13 +224,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'explorer',
     title: 'Serba Bisa',
-    description: 'Mainkan soal dari semua 8 kategori.',
+    description: 'Mainkan soal dari minimal 8 kategori berbeda.',
     color: '#4F46E5',
     iconKey: 'compass',
   },
   {
     id: 'veteran_10',
-    title: 'Warga Tetap',
+    title: '10 Games Played',
     description: 'Mainkan total 10 ronde di mode apa pun.',
     color: '#2563EB',
     iconKey: 'star',
@@ -168,11 +253,14 @@ export function calculateAnswerScore(params: {
   selectedIndex: number | null;
   remainingTime: number;
   previousCombo: number;
+  untimed?: boolean;
 }): AnswerResult {
-  const { question, selectedIndex, remainingTime, previousCombo } = params;
-  const clampedRemaining = Math.max(0, Math.min(question.timeLimit, remainingTime));
-  const timedOut = selectedIndex === null;
-  const isCorrect = !timedOut && selectedIndex === question.correctIndex;
+  const { question, selectedIndex, remainingTime, previousCombo, untimed = false } = params;
+  const clampedRemaining = untimed
+    ? 0
+    : Math.max(0, Math.min(question.timeLimit, remainingTime));
+  const timedOut = !untimed && selectedIndex === null;
+  const isCorrect = !timedOut && selectedIndex !== null && selectedIndex === question.correctIndex;
 
   if (!isCorrect) {
     return {
@@ -193,8 +281,8 @@ export function calculateAnswerScore(params: {
     };
   }
 
-  const ratio = question.timeLimit > 0 ? clampedRemaining / question.timeLimit : 0;
-  const speedBonus = Math.round(ratio * MAX_SPEED_BONUS);
+  const ratio = !untimed && question.timeLimit > 0 ? clampedRemaining / question.timeLimit : 0;
+  const speedBonus = untimed ? 0 : Math.round(ratio * MAX_SPEED_BONUS);
   const comboAfter = previousCombo + 1;
   const comboBonus = getComboBonus(comboAfter);
 
@@ -246,19 +334,27 @@ export function computeLevelFromXp(xp: number): {
 }
 
 export function calculateXpEarned(params: {
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: SoloPlayMode | 'world';
   score: number;
   correctCount: number;
   totalQuestions: number;
 }): number {
   const base = Math.round(params.score * 0.1) + params.correctCount * 10;
-  const modeBonus = params.mode === 'daily' ? 50 : params.mode === 'trap' ? 25 : 0;
+  const modeBonus =
+    params.mode === 'daily'
+      ? 50
+      : params.mode === 'trap'
+        ? 25
+        : params.mode === 'world'
+          ? 20
+          : params.mode === 'speed'
+            ? 20
+            : 0;
   const perfectBonus =
     params.totalQuestions >= 5 && params.correctCount === params.totalQuestions ? 40 : 0;
   return Math.max(15, base + modeBonus + perfectBonus);
 }
 
-/** Deterministic string hash for Daily HAH?! seeding */
 export function hashString(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -308,7 +404,7 @@ export function getDifficultyWeight(diff: Difficulty): number {
 
 export function buildSessionQuestions(params: {
   pool: Question[];
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: SoloPlayMode;
   category?: CategoryId | 'semua';
   difficulty?: Difficulty | 'semua';
   count?: number;
@@ -321,7 +417,7 @@ export function buildSessionQuestions(params: {
     mode,
     category = 'semua',
     difficulty = 'semua',
-    count = mode === 'daily' ? 7 : mode === 'survival' ? 30 : 10,
+    count = mode === 'daily' ? 7 : mode === 'survival' ? 30 : mode === 'practice' ? 25 : 10,
     dailyKey = getTodayKey(),
     customDailyIds = [],
     excludeIds = [],
@@ -329,7 +425,6 @@ export function buildSessionQuestions(params: {
 
   const activePool = pool.filter((q) => q.active !== false);
 
-  // Deduplicate by question ID so no question ever repeats in one session
   const seen = new Set<string>();
   const uniquePool: Question[] = [];
   for (const q of activePool) {
@@ -342,7 +437,9 @@ export function buildSessionQuestions(params: {
   if (mode === 'daily') {
     if (customDailyIds.length > 0) {
       const byId = new Map(uniquePool.map((q) => [q.id, q]));
-      const chosen = customDailyIds.map((id) => byId.get(id)).filter((q): q is Question => Boolean(q));
+      const chosen = customDailyIds
+        .map((id) => byId.get(id))
+        .filter((q): q is Question => Boolean(q));
       if (chosen.length >= 5) return chosen.slice(0, count);
     }
     const rng = createSeededRandom(hashString(`hah-daily-${dailyKey}`));
@@ -353,7 +450,14 @@ export function buildSessionQuestions(params: {
   let filtered = uniquePool;
   if (mode === 'trap') {
     const traps = uniquePool.filter((q) => q.isTrap);
-    filtered = traps.length >= count ? traps : uniquePool.filter((q) => q.isTrap || q.category === 'absurd' || q.category === 'logika');
+    filtered =
+      traps.length >= count
+        ? traps
+        : uniquePool.filter((q) => q.isTrap || q.category === 'absurd' || q.category === 'logika');
+  } else if (mode === 'mix') {
+    if (difficulty !== 'semua') {
+      filtered = filtered.filter((q) => q.difficulty === difficulty);
+    }
   } else {
     if (category !== 'semua') {
       filtered = filtered.filter((q) => q.category === category);
@@ -365,38 +469,56 @@ export function buildSessionQuestions(params: {
 
   const excludeSet = new Set(excludeIds);
   const withoutExcluded = filtered.filter((q) => !excludeSet.has(q.id));
-  const finalCandidates = withoutExcluded.length >= Math.min(count, filtered.length) ? withoutExcluded : filtered;
+  const finalCandidates =
+    withoutExcluded.length >= Math.min(count, filtered.length) ? withoutExcluded : filtered;
 
-  if (difficulty === 'semua' && (mode === 'solo' || mode === 'survival')) {
-    // Smooth difficulty progression: Mudah -> Sedang -> Sulit
+  let picked: Question[] = [];
+
+  if (difficulty === 'semua' && (mode === 'solo' || mode === 'survival' || mode === 'mix')) {
     const easy = shuffleWithRng(finalCandidates.filter((q) => q.difficulty === 'mudah'));
     const medium = shuffleWithRng(finalCandidates.filter((q) => q.difficulty === 'sedang'));
     const hard = shuffleWithRng(finalCandidates.filter((q) => q.difficulty === 'sulit'));
 
     if (mode === 'survival') {
-      const combined = [...easy.slice(0, 6), ...medium.slice(0, 10), ...hard, ...medium.slice(10), ...easy.slice(6)];
-      return combined.slice(0, Math.min(count, combined.length));
+      const combined = [
+        ...easy.slice(0, 8),
+        ...medium.slice(0, 12),
+        ...hard,
+        ...medium.slice(12),
+        ...easy.slice(8),
+      ];
+      picked = combined.slice(0, Math.min(count, combined.length));
+    } else {
+      const easyTake = Math.min(Math.ceil(count * 0.35), easy.length);
+      const medTake = Math.min(Math.ceil(count * 0.4), medium.length);
+      const hardTake = Math.min(Math.max(0, count - easyTake - medTake), hard.length);
+      picked = [
+        ...easy.slice(0, easyTake),
+        ...medium.slice(0, medTake),
+        ...hard.slice(0, hardTake),
+      ];
+      if (picked.length < count) {
+        const pickedIds = new Set(picked.map((q) => q.id));
+        const leftovers = shuffleWithRng(finalCandidates.filter((q) => !pickedIds.has(q.id)));
+        picked.push(...leftovers.slice(0, count - picked.length));
+      }
+      picked = picked.slice(0, count);
     }
-
-    const easyTake = Math.min(3, easy.length);
-    const medTake = Math.min(4, medium.length);
-    const hardTake = Math.min(count - easyTake - medTake, hard.length);
-    const picked = [...easy.slice(0, easyTake), ...medium.slice(0, medTake), ...hard.slice(0, hardTake)];
-
-    if (picked.length < count) {
-      const pickedIds = new Set(picked.map((q) => q.id));
-      const leftovers = shuffleWithRng(finalCandidates.filter((q) => !pickedIds.has(q.id)));
-      picked.push(...leftovers.slice(0, count - picked.length));
-    }
-    return picked.slice(0, count);
+  } else {
+    picked = shuffleWithRng(finalCandidates).slice(0, Math.min(count, finalCandidates.length));
   }
 
-  return shuffleWithRng(finalCandidates).slice(0, Math.min(count, finalCandidates.length));
+  // Speed Quiz tightens timer for fast-paced adrenaline
+  if (mode === 'speed') {
+    return picked.map((q) => ({ ...q, timeLimit: Math.min(q.timeLimit, 8) }));
+  }
+
+  return picked;
 }
 
 export function evaluateNewAchievements(params: {
   progress: PlayerProgress;
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: SoloPlayMode | 'world';
   score: number;
   correctCount: number;
   totalQuestions: number;
@@ -416,11 +538,19 @@ export function evaluateNewAchievements(params: {
   add('first_game');
   if (params.maxCombo >= 3) add('combo_3');
   if (params.maxCombo >= 5) add('combo_5');
-  if (params.totalQuestions >= 7 && params.correctCount === params.totalQuestions) {
+  if (params.totalQuestions >= 5 && params.correctCount === params.totalQuestions) {
     add('perfect_round');
   }
   if (params.score >= 1000) add('score_1000');
   if (params.mode === 'daily') add('daily_player');
+  if (params.mode === 'world') add('geography_explorer');
+  if (
+    params.mode === 'speed' &&
+    params.totalQuestions > 0 &&
+    params.correctCount / params.totalQuestions >= 0.7
+  ) {
+    add('speed_master');
+  }
   if (
     params.mode === 'trap' &&
     params.totalQuestions > 0 &&
@@ -434,26 +564,56 @@ export function evaluateNewAchievements(params: {
   return unlocked;
 }
 
-export function getScoreReactionCopy(accuracy: number, mode: 'solo' | 'daily' | 'survival' | 'trap'): {
-  headline: string;
-  subtitle: string;
-} {
+export function getScoreReactionCopy(
+  accuracy: number,
+  mode: SoloPlayMode | 'world'
+): { headline: string; subtitle: string } {
+  if (mode === 'world' && accuracy >= 80) {
+    return {
+      headline: 'Atlas Berjalan!',
+      subtitle: 'Hafalan bendera dan ibu kotamu bikin kagum satu kelas!',
+    };
+  }
+  if (mode === 'speed' && accuracy >= 80) {
+    return {
+      headline: 'Refleks Kilat!',
+      subtitle: 'Cepat dan akurat—jempolmu gak ada obatnya.',
+    };
+  }
   if (mode === 'trap' && accuracy >= 80) {
-    return { headline: 'Gila, Anti Prank!', subtitle: 'Jebakan level segini gak mempan buat otakmu.' };
+    return {
+      headline: 'Gila, Anti Prank!',
+      subtitle: 'Jebakan level segini gak mempan buat otakmu.',
+    };
   }
   if (accuracy === 100) {
-    return { headline: 'Sempurna Tanpa Cela!', subtitle: 'Fix bukan manusia biasa, otakmu mode dewa!' };
+    return {
+      headline: 'Sempurna Tanpa Cela!',
+      subtitle: 'Fix bukan manusia biasa, otakmu mode dewa!',
+    };
   }
   if (accuracy >= 80) {
-    return { headline: 'Gokil, Encer Banget!', subtitle: 'Teman tongkrongan auto minder liat skor ini.' };
+    return {
+      headline: 'Gokil, Encer Banget!',
+      subtitle: 'Teman tongkrongan auto minder liat skor ini.',
+    };
   }
   if (accuracy >= 60) {
-    return { headline: 'Lumayan Keren!', subtitle: 'Dikit lagi tembus papan atas. Gas ulang biar makin pecah!' };
+    return {
+      headline: 'Lumayan Keren!',
+      subtitle: 'Dikit lagi tembus papan atas. Gas ulang biar makin pecah!',
+    };
   }
   if (accuracy >= 40) {
-    return { headline: 'HAH?! Kena Jebakan!', subtitle: 'Tenang, namanya juga pemanasan. Coba ronde berikutnya!' };
+    return {
+      headline: 'HAH?! Kena Jebakan!',
+      subtitle: 'Tenang, namanya juga pemanasan. Coba ronde berikutnya!',
+    };
   }
-  return { headline: 'Waduh, Plot Twist!', subtitle: 'Otakmu lagi mode hemat daya nih. Yuk balas dendam sekarang!' };
+  return {
+    headline: 'Waduh, Plot Twist!',
+    subtitle: 'Otakmu lagi mode hemat daya nih. Yuk balas dendam sekarang!',
+  };
 }
 
 export function generateFriendCode(seed?: string): string {
@@ -468,7 +628,8 @@ export function generateFriendCode(seed?: string): string {
 
 export function maxTheoreticalScore(totalQuestions: number, correctCount: number): number {
   const safeCorrect = Math.max(0, Math.min(totalQuestions, correctCount));
-  const combo3 = safeCorrect >= 3 ? COMBO_3_BONUS : 0;
+  const combo3 = Math.floor(safeCorrect / 3) * COMBO_3_BONUS;
   const combo5 = Math.floor(safeCorrect / 5) * COMBO_5_BONUS;
-  return safeCorrect * (BASE_CORRECT_POINTS + MAX_SPEED_BONUS) + combo3 + combo5;
+  const doublePointExtra = safeCorrect >= 1 ? 150 : 0;
+  return safeCorrect * (BASE_CORRECT_POINTS + MAX_SPEED_BONUS) + combo3 + combo5 + doublePointExtra;
 }

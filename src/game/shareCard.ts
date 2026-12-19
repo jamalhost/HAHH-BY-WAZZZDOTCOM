@@ -6,6 +6,10 @@ const MODE_LABELS: Record<GameSessionSummary['mode'], string> = {
   daily: 'Daily HAH?!',
   survival: 'Survival Mode',
   trap: 'Mode Jebakan',
+  speed: 'Speed Quiz',
+  mix: 'Mix Quiz',
+  practice: 'Practice Mode',
+  world: 'World Challenge',
 };
 
 function drawRoundRect(

@@ -11,8 +11,13 @@ import {
   PageRoute,
   PlayerProgress,
   Question,
+  RemoteAppSettings,
+  SoloPlayMode,
+  WorldCountry,
+  WorldSessionConfig,
 } from './types';
 import { LOCAL_QUESTIONS } from './data/questions';
+import { WORLD_COUNTRIES } from './data/worldCountries';
 import {
   buildSessionQuestions,
   calculateXpEarned,
@@ -20,6 +25,7 @@ import {
   getTodayKey,
   getYesterdayKey,
 } from './game/engine';
+import { buildWorldChallengeQuestions } from './game/world';
 import {
   addLocalLeaderboardRow,
   applyThemeToDom,
@@ -32,20 +38,26 @@ import {
   saveProgress,
   saveSettings,
 } from './game/storage';
-import { playClickSound, playFinishSound } from './game/sound';
+import { playClickSound, playFinishSound, setBackgroundMusic } from './game/sound';
 import { auth, googleProvider, testConnection } from './lib/firebase';
 import {
   checkIsAdmin,
   fetchActiveAnnouncements,
+  fetchAppSettings,
   fetchDailyChallenge,
   fetchRemoteActiveQuestions,
+  fetchRemoteCountries,
   submitLeaderboardEntry,
   syncUserAccountDocs,
 } from './lib/firestoreService';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { AppShell } from './components/AppShell';
+import { TutorialModal } from './components/TutorialModal';
 import { HomePage } from './pages/HomePage';
 import { ModesPage } from './pages/ModesPage';
+import { WorldChallengePage } from './pages/WorldChallengePage';
+import { BookmarksPage } from './pages/BookmarksPage';
+import { HelpFeedbackPage } from './pages/HelpFeedbackPage';
 import { QuizPlayPage } from './pages/QuizPlayPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
@@ -57,12 +69,17 @@ import { MultiplayerPage } from './pages/MultiplayerPage';
 
 interface ActiveSession {
   key: number;
-  mode: 'solo' | 'daily' | 'survival' | 'trap';
+  mode: SoloPlayMode | 'world';
   categoryFilter: CategoryId | 'semua';
   difficultyFilter: Difficulty | 'semua';
+  count: 5 | 10 | 15 | 20 | 30;
+  untimed: boolean;
   questions: Question[];
   dailyKey?: string;
+  worldConfig?: WorldSessionConfig;
 }
+
+const REMOTE_LEADERBOARD_MODES = new Set(['solo', 'daily', 'survival', 'trap']);
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -77,17 +94,20 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
 
   const [remoteQuestions, setRemoteQuestions] = useState<Question[]>([]);
+  const [remoteCountries, setRemoteCountries] = useState<WorldCountry[]>([]);
+  const [remoteSettings, setRemoteSettings] = useState<RemoteAppSettings | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [dailyCustomIds, setDailyCustomIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [lastSummary, setLastSummary] = useState<GameSessionSummary | null>(null);
   const [lastQuestions, setLastQuestions] = useState<Question[]>([]);
+  const [lastWorldConfig, setLastWorldConfig] = useState<WorldSessionConfig | undefined>(undefined);
   const [challengeBannerScore, setChallengeBannerScore] = useState<number | null>(null);
   const [multiplayerMode, setMultiplayerMode] = useState<MultiplayerMode>('duel');
   const [inviteRoomCode, setInviteRoomCode] = useState<string>('');
-  const recentIdsRef = useRef<string[]>([]);
   const signingInRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
@@ -97,10 +117,11 @@ export default function App() {
     }, 3200);
   }, []);
 
-  // Apply theme to document element
+  // Apply theme, persist settings, and sync background music
   useEffect(() => {
     applyThemeToDom(settings.theme);
     saveSettings(settings);
+    setBackgroundMusic(settings.musicEnabled);
   }, [settings]);
 
   // Combine offline local bank + remote Firestore active questions (deduped by id)
@@ -117,16 +138,30 @@ export default function App() {
     return Array.from(map.values());
   }, [remoteQuestions]);
 
+  // Combine local 195 sovereign states + admin Firestore overrides
+  const allCountries = useMemo(() => {
+    const map = new Map<string, WorldCountry>();
+    for (const c of WORLD_COUNTRIES) map.set(c.iso.toLowerCase(), c);
+    for (const c of remoteCountries) {
+      map.set(c.iso.toLowerCase(), c);
+    }
+    return Array.from(map.values());
+  }, [remoteCountries]);
+
   const loadRemotePublicData = useCallback(async () => {
     if (!navigator.onLine) return;
-    const [qs, anns, daily] = await Promise.all([
+    const [qs, anns, daily, countriesData, appCfg] = await Promise.all([
       fetchRemoteActiveQuestions(),
       fetchActiveAnnouncements(),
       fetchDailyChallenge(getTodayKey()),
+      fetchRemoteCountries(),
+      fetchAppSettings(),
     ]);
     setRemoteQuestions(qs);
     setAnnouncements(anns);
     setDailyCustomIds(daily?.questionIds || []);
+    setRemoteCountries(countriesData);
+    setRemoteSettings(appCfg);
   }, []);
 
   // Initial Firebase connectivity check & auth listener
@@ -147,38 +182,91 @@ export default function App() {
     return () => unsub();
   }, [loadRemotePublicData]);
 
-  // Parse URL params (?autostart=1 or ?challenge=1200)
+  // Start Solo / Daily / Survival / Trap / Speed / Mix / Practice session
   const startGame = useCallback(
     (
-      mode: 'solo' | 'daily' | 'survival' | 'trap',
+      mode: SoloPlayMode,
       category: CategoryId | 'semua' = 'semua',
-      difficulty: Difficulty | 'semua' = 'semua'
+      difficulty: Difficulty | 'semua' = 'semua',
+      options?: { count?: 5 | 10 | 15 | 20 | 30; untimed?: boolean; customQuestions?: Question[] }
     ) => {
       playClickSound(settings.soundEnabled);
       const todayKey = getTodayKey();
-      const built = buildSessionQuestions({
-        pool: allQuestions,
-        mode,
-        category,
-        difficulty,
-        dailyKey: todayKey,
-        customDailyIds: dailyCustomIds,
-        excludeIds: recentIdsRef.current.slice(-30),
-      });
-      recentIdsRef.current = [...recentIdsRef.current.slice(-20), ...built.map((q) => q.id)];
+      const desiredCount =
+        options?.count ??
+        (mode === 'daily'
+          ? ((Math.min(30, Math.max(5, remoteSettings?.defaultDailyCount || 7)) as 5 | 10 | 15 | 20 | 30))
+          : mode === 'survival'
+            ? 30
+            : mode === 'mix'
+              ? 15
+              : 10);
+      const untimed = options?.untimed ?? mode === 'practice';
+
+      const built =
+        options?.customQuestions && options.customQuestions.length > 0
+          ? options.customQuestions
+          : buildSessionQuestions({
+              pool: allQuestions,
+              mode,
+              category,
+              difficulty,
+              count: desiredCount,
+              dailyKey: todayKey,
+              customDailyIds: dailyCustomIds,
+              excludeIds: progress.recentQuestionIds.slice(-80),
+            });
+
+      if (mode !== 'daily') {
+        const updatedRecent = Array.from(
+          new Set([...progress.recentQuestionIds.slice(-80), ...built.map((q) => q.id)])
+        ).slice(-120);
+        const nextProgress = { ...progress, recentQuestionIds: updatedRecent };
+        setProgress(nextProgress);
+        saveProgress(nextProgress);
+      }
 
       setActiveSession({
         key: Date.now(),
         mode,
         categoryFilter: category,
         difficultyFilter: difficulty,
+        count: desiredCount,
+        untimed,
         questions: built,
         dailyKey: mode === 'daily' ? todayKey : undefined,
+      });
+      setLastWorldConfig(undefined);
+      setRoute('play');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [allQuestions, dailyCustomIds, progress, remoteSettings?.defaultDailyCount, settings.soundEnabled]
+  );
+
+  // Start World Challenge session
+  const startWorldGame = useCallback(
+    (config: WorldSessionConfig) => {
+      playClickSound(settings.soundEnabled);
+      const built = buildWorldChallengeQuestions(allCountries, config);
+      if (built.length === 0) {
+        showToast('Belum cukup negara aktif untuk filter tersebut.');
+        return;
+      }
+      setLastWorldConfig(config);
+      setActiveSession({
+        key: Date.now(),
+        mode: 'world',
+        categoryFilter: 'sejarah',
+        difficultyFilter: config.difficulty,
+        count: config.count,
+        untimed: false,
+        questions: built,
+        worldConfig: config,
       });
       setRoute('play');
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [allQuestions, dailyCustomIds, settings.soundEnabled]
+    [allCountries, settings.soundEnabled, showToast]
   );
 
   const autostartDoneRef = useRef(false);
@@ -251,7 +339,6 @@ export default function App() {
     }
   }, [authReady, user, isOnline]);
 
-  // Keep publicProfile synced once on login (skip while handleSignIn handles initial sync)
   useEffect(() => {
     if (authReady && user && user.emailVerified && isOnline && !signingInRef.current) {
       syncUserAccountDocs(progress).catch(() => {});
@@ -291,6 +378,18 @@ export default function App() {
     }
   };
 
+  const handleToggleBookmark = useCallback((questionId: string) => {
+    setProgress((prev) => {
+      const exists = prev.bookmarkedIds.includes(questionId);
+      const nextIds = exists
+        ? prev.bookmarkedIds.filter((id) => id !== questionId)
+        : [questionId, ...prev.bookmarkedIds].slice(0, 200);
+      const updated = { ...prev, bookmarkedIds: nextIds };
+      saveProgress(updated);
+      return updated;
+    });
+  }, []);
+
   const handleCompleteSession = useCallback(
     async (answers: AnswerResult[], durationSec: number) => {
       if (!activeSession) return;
@@ -309,7 +408,7 @@ export default function App() {
         totalQuestions,
       });
 
-      const prevBest = progress.bestByMode[activeSession.mode];
+      const prevBest = progress.bestByMode[activeSession.mode] ?? 0;
       const isNewBest = score > prevBest;
       const todayKey = getTodayKey();
       const yesterdayKey = getYesterdayKey();
@@ -333,6 +432,7 @@ export default function App() {
       let nextDailyStreak = progress.dailyStreak;
       let nextLastDailyKey = progress.lastDailyKey;
       let nextLastDailyScore = progress.lastDailyScore;
+      let nextDailyHistory = progress.dailyHistory;
       if (activeSession.mode === 'daily') {
         if (progress.lastDailyKey === yesterdayKey) {
           nextDailyStreak = progress.dailyStreak + 1;
@@ -341,6 +441,10 @@ export default function App() {
         }
         nextLastDailyKey = todayKey;
         nextLastDailyScore = score;
+        nextDailyHistory = [
+          { dateKey: todayKey, score, correctCount, totalQuestions },
+          ...progress.dailyHistory.filter((d) => d.dateKey !== todayKey),
+        ].slice(0, 30);
       }
 
       const summaryId = `run-${Date.now()}`;
@@ -363,41 +467,51 @@ export default function App() {
         isNewBest,
         playedAt,
         dailyKey: activeSession.dailyKey,
+        worldRegion: activeSession.worldConfig?.region,
+        worldKind: activeSession.worldConfig?.kind,
         answers,
         newlyUnlockedAchievements,
       };
 
-      const pendingItem = {
-        id: summaryId,
-        mode: activeSession.mode,
-        score,
-        correctCount,
-        totalQuestions,
-        maxCombo,
-        durationSec,
-        dailyKey: activeSession.dailyKey,
-        createdAtIso: playedAt,
-      };
+      const isGlobalMode = REMOTE_LEADERBOARD_MODES.has(activeSession.mode);
+      let shouldQueueSync = false;
 
-      let shouldQueueSync = true;
-      if (auth.currentUser && auth.currentUser.emailVerified && navigator.onLine) {
-        try {
-          await submitLeaderboardEntry({
-            displayName: progress.displayName,
-            avatarId: progress.avatarId,
-            mode: activeSession.mode,
+      if (isGlobalMode) {
+        const remoteMode = activeSession.mode as 'solo' | 'daily' | 'survival' | 'trap';
+        shouldQueueSync = true;
+        if (auth.currentUser && auth.currentUser.emailVerified && navigator.onLine) {
+          try {
+            await submitLeaderboardEntry({
+              displayName: progress.displayName,
+              avatarId: progress.avatarId,
+              mode: remoteMode,
+              score,
+              correctCount,
+              totalQuestions,
+              maxCombo,
+              durationSec,
+              dailyKey: activeSession.dailyKey,
+            });
+            shouldQueueSync = false;
+          } catch {
+            shouldQueueSync = true;
+          }
+        }
+      }
+
+      const pendingItem = isGlobalMode
+        ? {
+            id: summaryId,
+            mode: activeSession.mode as 'solo' | 'daily' | 'survival' | 'trap',
             score,
             correctCount,
             totalQuestions,
             maxCombo,
             durationSec,
             dailyKey: activeSession.dailyKey,
-          });
-          shouldQueueSync = false;
-        } catch {
-          shouldQueueSync = true;
-        }
-      }
+            createdAtIso: playedAt,
+          }
+        : null;
 
       const nextProgress: PlayerProgress = {
         ...progress,
@@ -414,6 +528,7 @@ export default function App() {
         dailyStreak: nextDailyStreak,
         lastDailyKey: nextLastDailyKey,
         lastDailyScore: nextLastDailyScore,
+        dailyHistory: nextDailyHistory,
         unlockedAchievements: Array.from(
           new Set([...progress.unlockedAchievements, ...newlyUnlockedAchievements])
         ),
@@ -427,12 +542,14 @@ export default function App() {
             totalQuestions,
             maxCombo,
             playedAt,
+            category: activeSession.categoryFilter,
           },
           ...progress.history,
-        ].slice(0, 30),
-        pendingSyncEntries: shouldQueueSync
-          ? [pendingItem, ...progress.pendingSyncEntries].slice(0, 20)
-          : progress.pendingSyncEntries,
+        ].slice(0, 40),
+        pendingSyncEntries:
+          shouldQueueSync && pendingItem
+            ? [pendingItem, ...progress.pendingSyncEntries].slice(0, 20)
+            : progress.pendingSyncEntries,
       };
 
       setProgress(nextProgress);
@@ -515,14 +632,39 @@ export default function App() {
     []
   );
 
+  const handleCloseTutorial = () => {
+    setTutorialOpen(false);
+    if (!progress.tutorialSeen) {
+      const updated = { ...progress, tutorialSeen: true };
+      setProgress(updated);
+      saveProgress(updated);
+    }
+  };
+
   const handleNavigate = (nextRoute: PageRoute) => {
     playClickSound(settings.soundEnabled);
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const handleReplay = () => {
+    if (!lastSummary) return;
+    if (lastSummary.mode === 'world' && lastWorldConfig) {
+      startWorldGame(lastWorldConfig);
+      return;
+    }
+    if (lastSummary.mode === 'world') {
+      setRoute('world');
+      return;
+    }
+    startGame(lastSummary.mode, lastSummary.categoryFilter, lastSummary.difficultyFilter, {
+      count: (Math.min(30, Math.max(5, lastSummary.totalQuestions)) as 5 | 10 | 15 | 20 | 30) || 10,
+      untimed: lastSummary.mode === 'practice',
+    });
+  };
+
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={settings.animationsEnabled ? 'user' : 'always'}>
       <AppShell
         route={route}
         onNavigate={handleNavigate}
@@ -541,13 +683,21 @@ export default function App() {
           }))
         }
       >
+        {remoteSettings?.maintenanceMode && route !== 'admin' && (
+          <div className="mb-6 rounded-2xl bg-amber-100 dark:bg-amber-950/60 border-2 border-amber-500 p-4 text-sm font-semibold text-amber-900 dark:text-amber-200">
+            Aplikasi sedang dalam mode pemeliharaan singkat. Mode offline tetap bisa dimainkan sementara fitur online diperbarui.
+          </div>
+        )}
+
         {route === 'home' && (
           <HomePage
             progress={progress}
             totalQuestionCount={allQuestions.length}
             announcements={announcements}
+            remoteSettings={remoteSettings}
             onStartGame={(m, c, d) => startGame(m, c || 'semua', d || 'semua')}
             onNavigate={handleNavigate}
+            onOpenTutorial={() => setTutorialOpen(true)}
             challengeBannerScore={challengeBannerScore}
           />
         )}
@@ -556,8 +706,42 @@ export default function App() {
           <ModesPage
             progress={progress}
             isOnline={isOnline}
-            onStartGame={(m, c, d) => startGame(m, c, d)}
+            totalQuestionCount={allQuestions.length}
+            onStartGame={(m, c, d, opts) => startGame(m, c, d, opts)}
+            onOpenWorld={() => handleNavigate('world')}
             onOpenMultiplayer={handleOpenMultiplayer}
+          />
+        )}
+
+        {route === 'world' && (
+          <WorldChallengePage
+            countries={allCountries}
+            bestWorldScore={progress.bestByMode.world ?? 0}
+            onStartWorld={startWorldGame}
+            onBack={() => handleNavigate('modes')}
+          />
+        )}
+
+        {route === 'bookmarks' && (
+          <BookmarksPage
+            allQuestions={allQuestions}
+            bookmarkedIds={progress.bookmarkedIds}
+            onToggleBookmark={handleToggleBookmark}
+            onPracticeQuestions={(qs) =>
+              startGame('practice', 'semua', 'semua', {
+                count: Math.min(30, Math.max(5, qs.length)) as 5 | 10 | 15 | 20 | 30,
+                untimed: true,
+                customQuestions: qs,
+              })
+            }
+          />
+        )}
+
+        {route === 'help' && (
+          <HelpFeedbackPage
+            isSignedIn={Boolean(user)}
+            onRequestSignIn={handleSignIn}
+            onOpenTutorial={() => setTutorialOpen(true)}
           />
         )}
 
@@ -586,18 +770,26 @@ export default function App() {
             categoryFilter={activeSession.categoryFilter}
             difficultyFilter={activeSession.difficultyFilter}
             questions={activeSession.questions}
+            untimed={activeSession.untimed}
             soundEnabled={settings.soundEnabled}
             onToggleSound={() =>
               setSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
             }
+            bookmarkedIds={progress.bookmarkedIds}
+            onToggleBookmark={handleToggleBookmark}
             onComplete={handleCompleteSession}
-            onRestart={() =>
-              startGame(
-                activeSession.mode,
-                activeSession.categoryFilter,
-                activeSession.difficultyFilter
-              )
-            }
+            onRestart={() => {
+              if (activeSession.mode === 'world' && activeSession.worldConfig) {
+                startWorldGame(activeSession.worldConfig);
+              } else if (activeSession.mode !== 'world') {
+                startGame(
+                  activeSession.mode,
+                  activeSession.categoryFilter,
+                  activeSession.difficultyFilter,
+                  { count: activeSession.count, untimed: activeSession.untimed }
+                );
+              }
+            }}
             onExit={() => handleNavigate('home')}
             isSignedIn={Boolean(user)}
             onRequestSignIn={handleSignIn}
@@ -610,13 +802,7 @@ export default function App() {
             questions={lastQuestions}
             playerName={progress.displayName}
             totalXp={progress.xp}
-            onReplay={() =>
-              startGame(
-                lastSummary.mode,
-                lastSummary.categoryFilter,
-                lastSummary.difficultyFilter
-              )
-            }
+            onReplay={handleReplay}
             onNavigate={handleNavigate}
           />
         )}
@@ -625,7 +811,10 @@ export default function App() {
           <LeaderboardPage
             localScores={localScores}
             isOnline={isOnline}
-            onStartPlay={(m) => startGame(m, 'semua', 'semua')}
+            onStartPlay={(m) => {
+              if (m === 'world') handleNavigate('world');
+              else startGame(m, 'semua', 'semua');
+            }}
           />
         )}
 
@@ -661,6 +850,7 @@ export default function App() {
             onSyncNow={flushPendingSync}
             onResetProgress={handleResetProgress}
             onNavigate={handleNavigate}
+            onOpenTutorial={() => setTutorialOpen(true)}
           />
         )}
 
@@ -670,11 +860,15 @@ export default function App() {
             isAdmin={isAdmin}
             localQuestionCount={LOCAL_QUESTIONS.length}
             allQuestions={allQuestions}
+            allCountries={allCountries}
+            remoteSettings={remoteSettings}
             onSignIn={handleSignIn}
             onRefreshRemoteData={loadRemotePublicData}
           />
         )}
       </AppShell>
+
+      <TutorialModal open={tutorialOpen} onClose={handleCloseTutorial} />
 
       {toast && (
         <div

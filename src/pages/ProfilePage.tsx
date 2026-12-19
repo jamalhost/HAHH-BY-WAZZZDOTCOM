@@ -1,7 +1,16 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
-import { Award, Check, Copy, LogIn, LogOut, Save, Shield } from 'lucide-react';
-import { PageRoute, PlayerProgress } from '../types';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { Award, Bookmark, Calendar, Check, Copy, LogIn, LogOut, Save, Shield, TrendingUp } from 'lucide-react';
+import { PageRoute, PlayerProgress, SoloPlayMode } from '../types';
 import { ACHIEVEMENTS, AVATAR_OPTIONS, computeLevelFromXp } from '../game/engine';
 import { AvatarBadge } from '../components/AvatarBadge';
 
@@ -14,6 +23,17 @@ interface ProfilePageProps {
   onSignOut: () => void;
   onNavigate: (route: PageRoute) => void;
 }
+
+const MODE_LABELS: Record<SoloPlayMode | 'world', string> = {
+  solo: 'Solo Quiz',
+  daily: 'Daily HAH?!',
+  survival: 'Survival Mode',
+  trap: 'Mode Jebakan',
+  speed: 'Speed Quiz',
+  mix: 'Mix Quiz',
+  practice: 'Practice Mode',
+  world: 'World Challenge',
+};
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   progress,
@@ -34,6 +54,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     progress.totalAnswered > 0
       ? Math.round((progress.totalCorrect / progress.totalAnswered) * 100)
       : 0;
+
+  const chartData = useMemo(() => {
+    return progress.history
+      .slice(0, 12)
+      .reverse()
+      .map((item, idx) => ({
+        name: `#${idx + 1}`,
+        skor: item.score,
+        akurasi: item.totalQuestions > 0 ? Math.round((item.correctCount / item.totalQuestions) * 100) : 0,
+      }));
+  }, [progress.history]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +101,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Level {levelInfo.level} · {levelInfo.title}
               </p>
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg text-slate-800 dark:text-slate-200">
                   Kode: {progress.friendCode}
                 </span>
@@ -87,6 +118,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('bookmarks')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              <Bookmark className="w-4 h-4" />
+              Favorit ({progress.bookmarkedIds.length})
+            </button>
             {isAdmin && (
               <button
                 type="button"
@@ -159,11 +198,65 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </p>
         </div>
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Max Combo</p>
-          <p className="mt-1 font-display font-extrabold text-2xl text-[#FF5C8A] tabular-nums">
-            {progress.bestCombo}x
+          <p className="text-xs text-slate-500 dark:text-slate-400">Daily Streak</p>
+          <p className="mt-1 font-display font-extrabold text-2xl text-[#A855F7] tabular-nums">
+            {progress.dailyStreak} hari
           </p>
         </div>
+      </section>
+
+      {/* Score Progression Chart (Recharts) */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA]" />
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Grafik Perkembangan Skor
+            </h2>
+          </div>
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            12 ronde terakhir
+          </span>
+        </div>
+
+        {chartData.length < 2 ? (
+          <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            Mainkan minimal 2 ronde untuk melihat grafik perkembangan skormu.
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="hahScoreGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.35} />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 12,
+                    border: '2px solid #111827',
+                    fontSize: 12,
+                    backgroundColor: '#111827',
+                    color: '#ffffff',
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="skor"
+                  name="Skor"
+                  stroke="#2563EB"
+                  strokeWidth={3}
+                  fill="url(#hahScoreGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </section>
 
       {/* Edit Profile */}
@@ -276,6 +369,38 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </section>
 
+      {/* Daily History */}
+      {progress.dailyHistory.length > 0 && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
+          <div className="flex items-center gap-2 mb-3">
+            <Calendar className="w-5 h-5 text-[#A855F7]" />
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Riwayat Daily HAH?!
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {progress.dailyHistory.slice(0, 6).map((d) => (
+              <div
+                key={d.dateKey}
+                className="rounded-2xl bg-purple-50/70 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900 p-3.5 flex items-center justify-between"
+              >
+                <div>
+                  <p className="font-mono text-xs font-bold text-[#A855F7] dark:text-purple-300">
+                    {d.dateKey}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                    {d.correctCount}/{d.totalQuestions} benar
+                  </p>
+                </div>
+                <p className="font-display font-extrabold text-lg text-slate-900 dark:text-white tabular-nums">
+                  {d.score.toLocaleString('id-ID')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Recent History */}
       {progress.history.length > 0 && (
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
@@ -283,11 +408,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             Riwayat Terakhir
           </h2>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {progress.history.slice(0, 8).map((h) => (
+            {progress.history.slice(0, 10).map((h) => (
               <div key={h.id} className="py-3 flex items-center justify-between gap-4 text-sm">
                 <div>
-                  <p className="font-bold text-slate-900 dark:text-white capitalize">
-                    {h.mode === 'daily' ? 'Daily HAH?!' : h.mode === 'trap' ? 'Mode Jebakan' : `${h.mode} Mode`}
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {MODE_LABELS[h.mode] ?? `${h.mode} Mode`}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {h.correctCount}/{h.totalQuestions} benar · Combo {h.maxCombo}x

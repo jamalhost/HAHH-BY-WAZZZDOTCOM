@@ -73,7 +73,7 @@
         "options": { "type": "array" },
         "correctIndex": { "type": "integer" },
         "explanation": { "type": "string", "minLength": 3, "maxLength": 360 },
-        "category": { "type": "string", "enum": ["logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata"] },
+        "category": { "type": "string", "enum": ["logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata", "sains", "sejarah", "matematika", "random"] },
         "difficulty": { "type": "string", "enum": ["mudah", "sedang", "sulit"] },
         "timeLimit": { "type": "integer" },
         "isTrap": { "type": "boolean" },
@@ -158,7 +158,7 @@
         "mode": { "type": "string", "enum": ["duel", "party"] },
         "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "hostName": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "category": { "type": "string", "enum": ["semua", "logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata"] },
+        "category": { "type": "string", "enum": ["semua", "logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata", "sains", "sejarah", "matematika", "random"] },
         "difficulty": { "type": "string", "enum": ["semua", "mudah", "sedang", "sulit"] },
         "questionIds": { "type": "array" },
         "questionCount": { "type": "integer" },
@@ -192,6 +192,51 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "avatarId", "score", "correctCount", "combo", "maxCombo", "lastAnsweredIndex", "lastAnswerCorrect", "ready", "joinedAt", "updatedAt"]
+    },
+    "WorldCountry": {
+      "title": "WorldCountry",
+      "description": "Country override for World Challenge flag and capital quizzes.",
+      "type": "object",
+      "properties": {
+        "iso": { "type": "string", "minLength": 2, "maxLength": 2 },
+        "name": { "type": "string", "maxLength": 80 },
+        "nameEn": { "type": "string", "maxLength": 80 },
+        "capital": { "type": "string", "maxLength": 80 },
+        "continent": { "type": "string", "enum": ["Asia", "Eropa", "Afrika", "Amerika Utara", "Amerika Selatan", "Oseania"] },
+        "difficulty": { "type": "string", "enum": ["mudah", "sedang", "sulit"] },
+        "fact": { "type": "string", "maxLength": 280 },
+        "specialStatus": { "type": "boolean" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["iso", "name", "capital", "continent", "difficulty", "active"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application settings controlled by admins.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "maxLength": 40 },
+        "tagline": { "type": "string", "maxLength": 80 },
+        "maintenanceMode": { "type": "boolean" },
+        "bannerHeadline": { "type": "string", "maxLength": 120 },
+        "bannerSubtitle": { "type": "string", "maxLength": 240 },
+        "defaultDailyCount": { "type": "integer" },
+        "survivalLives": { "type": "integer" },
+        "speedTimerSec": { "type": "integer" }
+      },
+      "required": ["appName", "tagline", "maintenanceMode", "defaultDailyCount", "survivalLives", "speedTimerSec"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable audit log entry recorded for admin actions.",
+      "type": "object",
+      "properties": {
+        "adminEmail": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 120 },
+        "target": { "type": "string", "maxLength": 160 },
+        "timestampIso": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["adminEmail", "action", "target", "timestampIso"]
     }
   },
   "firestore": {
@@ -238,6 +283,18 @@
     "/rooms/{roomCode}/players/{playerId}": {
       "schema": { "$ref": "RoomPlayer" },
       "description": "Live participant score and readiness records inside a room."
+    },
+    "/countries/{iso}": {
+      "schema": { "$ref": "WorldCountry" },
+      "description": "Admin-managed country overrides for World Challenge."
+    },
+    "/appSettings/{docId}": {
+      "schema": { "$ref": "AppSettings" },
+      "description": "Public global application and game settings."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "AdminLog" },
+      "description": "Immutable admin audit log records."
     }
   }
 }

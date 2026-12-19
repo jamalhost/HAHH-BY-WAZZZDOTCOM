@@ -77,3 +77,32 @@ export function playFinishSound(enabled: boolean, isHighScore: boolean) {
     playTone(n, 0.2, 'triangle', 0.08, idx * 0.09);
   });
 }
+
+let musicTimer: number | null = null;
+let musicStep = 0;
+const CHORDS = [
+  [261.63, 329.63, 392.0],
+  [220.0, 261.63, 329.63],
+  [174.61, 220.0, 261.63],
+  [196.0, 246.94, 293.66],
+];
+
+export function setBackgroundMusic(enabled: boolean) {
+  if (typeof window === 'undefined') return;
+  if (!enabled) {
+    if (musicTimer !== null) {
+      window.clearInterval(musicTimer);
+      musicTimer = null;
+    }
+    return;
+  }
+  if (musicTimer !== null) return;
+  const playChord = () => {
+    const chord = CHORDS[musicStep % CHORDS.length];
+    musicStep += 1;
+    chord.forEach((freq) => playTone(freq, 1.9, 'sine', 0.012, 0));
+  };
+  playChord();
+  musicTimer = window.setInterval(playChord, 2400);
+}
+

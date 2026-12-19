@@ -15,6 +15,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AdminLogEntry,
   AnnouncementItem,
   DailyChallengeConfig,
   FriendshipItem,
@@ -22,7 +23,9 @@ import {
   PlayerProgress,
   PublicProfile,
   Question,
+  RemoteAppSettings,
   ReportItem,
+  WorldCountry,
 } from '../types';
 import { computeLevelFromXp, generateFriendCode, maxTheoreticalScore } from '../game/engine';
 import {
@@ -554,8 +557,8 @@ export async function fetchPlayerStatsAdmin(): Promise<{
 }> {
   try {
     const [profilesSnap, scoresSnap] = await Promise.all([
-      getDocs(query(collection(db, 'publicProfiles'), orderBy('xp', 'desc'), limit(50))),
-      getDocs(query(collection(db, 'leaderboardEntries'), limit(100))),
+      getDocs(query(collection(db, 'publicProfiles'), orderBy('xp', 'desc'), limit(100))),
+      getDocs(query(collection(db, 'leaderboardEntries'), limit(150))),
     ]);
     const topPlayers = profilesSnap.docs.map((d) => d.data() as PublicProfile);
     return {
@@ -567,3 +570,154 @@ export async function fetchPlayerStatsAdmin(): Promise<{
     return { profilesCount: 0, scoresCount: 0, topPlayers: [] };
   }
 }
+
+export async function fetchLeaderboardEntriesAdmin(): Promise<LeaderboardEntry[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'leaderboardEntries'), orderBy('score', 'desc'), limit(100))
+    );
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<LeaderboardEntry, 'id'>),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteLeaderboardEntryAdmin(id: string): Promise<void> {
+  if (!isValidDocId(id)) return;
+  try {
+    await deleteDoc(doc(db, 'leaderboardEntries', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `leaderboardEntries/${id}`);
+  }
+}
+
+export async function fetchRemoteCountries(): Promise<WorldCountry[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'countries'), limit(250)));
+    return snap.docs.map((d) => ({
+      ...(d.data() as WorldCountry),
+      iso: d.id.toLowerCase(),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertCountryAdmin(country: WorldCountry): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const iso = country.iso.trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(iso)) {
+    throw new Error('Kode ISO negara harus 2 huruf (misal: id, jp, us).');
+  }
+  const path = `countries/${iso}`;
+  try {
+    await setDoc(doc(db, 'countries', iso), {
+      iso,
+      name: country.name.trim().slice(0, 80),
+      nameEn: (country.nameEn || country.name).trim().slice(0, 80),
+      capital: country.capital.trim().slice(0, 80),
+      continent: country.continent,
+      difficulty: country.difficulty,
+      fact: (country.fact || '').trim().slice(0, 280),
+      specialStatus: Boolean(country.specialStatus),
+      active: country.active !== false,
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCountryAdmin(iso: string): Promise<void> {
+  const code = iso.trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(code)) return;
+  try {
+    await deleteDoc(doc(db, 'countries', code));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `countries/${code}`);
+  }
+}
+
+export const DEFAULT_REMOTE_APP_SETTINGS: RemoteAppSettings = {
+  appName: 'HAH?!',
+  tagline: 'THINK. GUESS. WHAT?!',
+  maintenanceMode: false,
+  bannerHeadline: 'Kuis receh, absurd, dan penuh plot twist.',
+  bannerSubtitle: '',
+  featuredMode: 'solo',
+  defaultDailyCount: 7,
+  survivalLives: 3,
+  speedTimerSec: 8,
+};
+
+export async function fetchAppSettings(): Promise<RemoteAppSettings | null> {
+  try {
+    const snap = await getDoc(doc(db, 'appSettings', 'main'));
+    if (!snap.exists()) return null;
+    return {
+      ...DEFAULT_REMOTE_APP_SETTINGS,
+      ...(snap.data() as Partial<RemoteAppSettings>),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAppSettingsAdmin(settings: RemoteAppSettings): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = 'appSettings/main';
+  try {
+    await setDoc(doc(db, 'appSettings', 'main'), {
+      appName: (settings.appName || 'HAH?!').trim().slice(0, 40),
+      tagline: (settings.tagline || 'THINK. GUESS. WHAT?!').trim().slice(0, 80),
+      maintenanceMode: Boolean(settings.maintenanceMode),
+      bannerHeadline: (settings.bannerHeadline || '').trim().slice(0, 120),
+      bannerSubtitle: (settings.bannerSubtitle || '').trim().slice(0, 240),
+      featuredMode: settings.featuredMode || 'solo',
+      defaultDailyCount: Math.max(5, Math.min(30, Math.round(settings.defaultDailyCount || 7))),
+      survivalLives: Math.max(1, Math.min(5, Math.round(settings.survivalLives || 3))),
+      speedTimerSec: Math.max(5, Math.min(15, Math.round(settings.speedTimerSec || 8))),
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function appendAdminLog(action: string, target: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  try {
+    await addDoc(collection(db, 'adminLogs'), {
+      adminEmail: (user.email || 'admin').slice(0, 120),
+      action: action.trim().slice(0, 120),
+      target: target.trim().slice(0, 160),
+      timestampIso: new Date().toISOString(),
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking audit log write
+  }
+}
+
+export async function fetchAdminLogs(): Promise<AdminLogEntry[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'adminLogs'), orderBy('createdAt', 'desc'), limit(80))
+    );
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AdminLogEntry, 'id'>),
+    }));
+  } catch {
+    return [];
+  }
+}
+

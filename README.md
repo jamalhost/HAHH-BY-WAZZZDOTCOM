@@ -5,22 +5,19 @@ Game kuis kasual berbahasa Indonesia yang lucu, absurd, cepat, dan kompetitif un
 
 ## Fitur Utama
 
-- **216 Soal Orisinal Indonesia** di 8 kategori: Logika, Absurd, Budaya +62, Kultur Internet, Observasi, Refleks, Pengetahuan Umum, dan Tebak Kata.
-- **Mode Permainan Aktif (Offline & Online)**:
-  - **Solo Mode**: 10 soal acak tanpa pengulangan dengan progres kesulitan bertahap + filter kategori & kesulitan.
-  - **Daily HAH?!**: 7 soal harian deterministik yang sama bagi semua pemain pada hari tersebut + streak harian.
+- **1.064+ Soal Orisinal Indonesia** di 12 kategori: Pengetahuan Umum (150), Logika (150), Indonesia Banget (120), Meme & Budaya Internet (100), Tebak Kata (100), Sains & Teknologi (100), Sejarah & Geografi (100), Matematika Ringan (80), Teliti & Observasi (50), Random Knowledge (50), Absurd (32), dan Refleks (32).
+- **World Challenge (195 Negara)**: Tebak Bendera (SVG tajam offline via `flag-icons`), Tebak Ibu Kota, Campuran, filter 6 benua + Semua Dunia, jumlah soal 5/10/15/20/30, dan atlas pencarian negara.
+- **Mode Permainan Aktif**:
+  - **Solo Quiz**: Pilih kategori, kesulitan, jumlah soal (5/10/15/20/30), dan Timer ON/OFF.
+  - **Daily HAH?!**: Soal harian deterministik + riwayat harian + streak.
+  - **Speed Quiz**: Batas waktu ketat maksimal 8 detik/soal.
+  - **Mix Quiz**: Campuran acak lintas seluruh 12 kategori.
+  - **Practice Mode**: Latihan santai tanpa tekanan timer.
   - **Survival Mode**: 3 nyawa dengan eskalasi kesulitan.
   - **Mode Jebakan**: Kumpulan soal plot twist dan logika tipuan.
-- **Mode Multiplayer (Segera Hadir)**: Kartu **1 VS 1 Duel** dan **Room Party** ditampilkan secara jujur sebagai belum aktif karena membutuhkan server real-time (WebSocket) khusus dan tidak berjalan secara offline.
-- **Sistem Skor & Progres**:
-  - Jawaban benar: `+100` poin.
-  - Bonus kecepatan: hingga `+50` poin.
-  - Bonus combo: `+50` poin di combo ke-3, `+100` poin setiap kelipatan 5.
-  - XP, Level, Pencapaian (Achievements), Riwayat Permainan, dan High Score Lokal.
-- **Share Skor sebagai Gambar**: Generator kartu skor PNG native Canvas2D yang siap diunduh atau dibagikan.
-- **PWA & Dukungan Offline**: Manifest web, service worker (`vite-plugin-pwa`), bank soal lokal, skor lokal, tombol pasang in-app, dan antrean sinkronisasi saat koneksi kembali.
-- **Firebase Auth & Cloud Firestore**: Mode Tamu tanpa login wajib, login Google untuk profil global, papan peringkat global, daftar teman (kode 6 karakter), laporan soal, dan **Dashboard Admin** terlindungi.
-- **Tema Terang & Gelap** dengan kontrol efek suara (Web Audio API).
+  - **1 VS 1 Duel & Room Party (Online Real-Time)**: Sinkronisasi live via Firestore `onSnapshot` dengan kode ruangan & tautan undangan.
+- **Power-Up & Fitur Pemain**: 50/50, Freeze +5d, 2x Poin, Bank Soal & Favorit, riwayat pencegah soal berulang, grafik perkembangan skor, salin hasil sebagai teks, share gambar skor PNG, tutorial awal, halaman Bantuan & Feedback, serta pengaturan musik latar, animasi, dan bahasa.
+- **Dashboard Admin Terlindungi**: Statistik + grafik kategori, CRUD soal + duplikat/preview/toggle aktif + impor/ekspor JSON & CSV, kategori, database 195 negara, daftar pemain, pengaturan global & Daily, moderasi skor leaderboard, laporan, pengumuman, pencapaian, log aktivitas (`adminLogs`), dan backup/restore JSON.
 
 ## Menjalankan Secara Lokal
 
@@ -29,10 +26,10 @@ npm install
 npm run dev
 ```
 
-Pengujian unit logika game & integritas 216 soal:
+Pengujian unit logika game, integritas 1.064+ soal, dan 195 negara:
 
 ```bash
-npx --yes tsx --test src/game/engine.test.ts
+npx --yes tsx --test src/game/*.test.ts
 ```
 
 Build produksi:

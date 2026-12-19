@@ -1,51 +1,109 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  Award,
   BarChart3,
   Calendar,
+  Copy,
+  Database,
+  Download,
+  Edit3,
+  Eye,
   Flag,
+  FolderKanban,
+  Globe,
+  History,
   Loader2,
   Lock,
+  LogIn,
   Megaphone,
   Plus,
+  Search,
   Shield,
   Trash2,
-  Edit3,
-  LogIn,
+  Trophy,
+  Upload,
+  Users,
 } from 'lucide-react';
 import {
+  AdminLogEntry,
   AnnouncementItem,
   CategoryId,
   Difficulty,
+  LeaderboardEntry,
   PublicProfile,
   Question,
+  RemoteAppSettings,
   ReportItem,
+  WorldContinent,
+  WorldCountry,
 } from '../types';
-import { CATEGORY_META, getTodayKey } from '../game/engine';
+import { WORLD_CONTINENTS } from '../data/worldCountries';
+import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
 import {
+  buildSampleImportTemplate,
+  parseQuestionImportCsv,
+  parseQuestionImportJson,
+  QuestionImportResult,
+  serializeQuestionsForExport,
+  serializeQuestionsToCsv,
+} from '../game/questionIO';
+import {
+  appendAdminLog,
+  DEFAULT_REMOTE_APP_SETTINGS,
   deleteAnnouncementAdmin,
+  deleteCountryAdmin,
+  deleteLeaderboardEntryAdmin,
   deleteQuestionAdmin,
+  fetchAdminLogs,
   fetchAllAnnouncementsAdmin,
   fetchAllQuestionsAdmin,
   fetchDailyChallenge,
+  fetchLeaderboardEntriesAdmin,
   fetchPlayerStatsAdmin,
   fetchReportsAdmin,
   saveAnnouncementAdmin,
+  saveAppSettingsAdmin,
   saveDailyChallengeAdmin,
   updateReportStatusAdmin,
+  upsertCountryAdmin,
   upsertQuestionAdmin,
 } from '../lib/firestoreService';
+import { FlagIcon } from '../components/FlagIcon';
 
 interface AdminDashboardPageProps {
   user: FirebaseUser | null;
   isAdmin: boolean;
   localQuestionCount: number;
   allQuestions: Question[];
+  allCountries: WorldCountry[];
+  remoteSettings: RemoteAppSettings | null;
   onSignIn: () => void;
   onRefreshRemoteData: () => void;
 }
 
-type AdminTab = 'stats' | 'questions' | 'daily' | 'reports' | 'announcements';
+type AdminTab =
+  | 'overview'
+  | 'questions'
+  | 'categories'
+  | 'world'
+  | 'users'
+  | 'daily'
+  | 'leaderboard'
+  | 'reports'
+  | 'announcements'
+  | 'achievements'
+  | 'logs'
+  | 'backup';
 
 const EMPTY_FORM: Question = {
   id: '',
@@ -60,52 +118,106 @@ const EMPTY_FORM: Question = {
   active: true,
 };
 
+const EMPTY_COUNTRY: WorldCountry = {
+  iso: '',
+  name: '',
+  nameEn: '',
+  capital: '',
+  continent: 'Asia',
+  difficulty: 'sedang',
+  fact: '',
+  active: true,
+};
+
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   user,
   isAdmin,
   localQuestionCount,
   allQuestions,
+  allCountries,
+  remoteSettings,
   onSignIn,
   onRefreshRemoteData,
 }) => {
-  const [tab, setTab] = useState<AdminTab>('stats');
+  const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
 
-  const [stats, setStats] = useState<{ profilesCount: number; scoresCount: number; topPlayers: PublicProfile[] }>({
-    profilesCount: 0,
-    scoresCount: 0,
-    topPlayers: [],
-  });
-  const [questions, setQuestions] = useState<Question[]>([]);
+  const [stats, setStats] = useState<{
+    profilesCount: number;
+    scoresCount: number;
+    topPlayers: PublicProfile[];
+  }>({ profilesCount: 0, scoresCount: 0, topPlayers: [] });
+  const [remoteQuestions, setRemoteQuestions] = useState<Question[]>([]);
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [leaderEntries, setLeaderEntries] = useState<LeaderboardEntry[]>([]);
+  const [logs, setLogs] = useState<AdminLogEntry[]>([]);
 
+  // Question CRUD & Search/Filter
   const [qForm, setQForm] = useState<Question>(EMPTY_FORM);
   const [showQForm, setShowQForm] = useState(false);
+  const [previewQ, setPreviewQ] = useState<Question | null>(null);
+  const [qSearch, setQSearch] = useState('');
+  const [qCatFilter, setQCatFilter] = useState<CategoryId | 'semua'>('semua');
+  const [qDiffFilter, setQDiffFilter] = useState<Difficulty | 'semua'>('semua');
+  const [showImportPanel, setShowImportPanel] = useState(false);
+  const [importMode, setImportMode] = useState<'json' | 'csv'>('json');
+  const [importText, setImportText] = useState('');
+  const [importPreview, setImportPreview] = useState<QuestionImportResult | null>(null);
+  const [importingProgress, setImportingProgress] = useState<string | null>(null);
 
+  // World DB state
+  const [worldSearch, setWorldSearch] = useState('');
+  const [worldContinent, setWorldContinent] = useState<WorldContinent | 'semua'>('semua');
+  const [countryForm, setCountryForm] = useState<WorldCountry>(EMPTY_COUNTRY);
+  const [showCountryForm, setShowCountryForm] = useState(false);
+
+  // Users search
+  const [userSearch, setUserSearch] = useState('');
+
+  // Daily & App Settings state
   const [dailyDate, setDailyDate] = useState(getTodayKey());
   const [dailyTitle, setDailyTitle] = useState('Edisi Harian Spesial');
   const [dailyDesc, setDailyDesc] = useState('7 soal pilihan admin untuk hari ini.');
   const [dailyBonusXp, setDailyBonusXp] = useState(50);
   const [dailyIdsText, setDailyIdsText] = useState('');
+  const [appCfg, setAppCfg] = useState<RemoteAppSettings>(
+    remoteSettings ?? DEFAULT_REMOTE_APP_SETTINGS
+  );
 
+  // Leaderboard delete confirm
+  const [confirmDeleteScoreId, setConfirmDeleteScoreId] = useState<string | null>(null);
+
+  // Announcements state
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
   const [annType, setAnnType] = useState<'info' | 'event' | 'warning'>('info');
+
+  // Backup restore
+  const [restoreText, setRestoreText] = useState('');
+  const [confirmRestore, setConfirmRestore] = useState(false);
+
+  useEffect(() => {
+    if (remoteSettings) setAppCfg(remoteSettings);
+  }, [remoteSettings]);
 
   const loadTabData = async (target: AdminTab) => {
     if (!isAdmin) return;
     setLoading(true);
     try {
-      if (target === 'stats') {
+      if (target === 'overview' || target === 'users') {
         setStats(await fetchPlayerStatsAdmin());
       } else if (target === 'questions') {
-        setQuestions(await fetchAllQuestionsAdmin());
+        setRemoteQuestions(await fetchAllQuestionsAdmin());
       } else if (target === 'reports') {
         setReports(await fetchReportsAdmin());
       } else if (target === 'announcements') {
         setAnnouncements(await fetchAllAnnouncementsAdmin());
+      } else if (target === 'leaderboard') {
+        setLeaderEntries(await fetchLeaderboardEntriesAdmin());
+      } else if (target === 'logs') {
+        setLogs(await fetchAdminLogs());
       } else if (target === 'daily') {
         const cfg = await fetchDailyChallenge(dailyDate);
         if (cfg) {
@@ -125,6 +237,65 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   useEffect(() => {
     loadTabData(tab);
   }, [tab, isAdmin]);
+
+  const categoryCounts = useMemo(() => {
+    const acc: Record<string, number> = {};
+    for (const q of allQuestions) {
+      acc[q.category] = (acc[q.category] || 0) + 1;
+    }
+    return acc;
+  }, [allQuestions]);
+
+  const chartCategoryData = useMemo(() => {
+    return Object.values(CATEGORY_META)
+      .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+      .map((c) => ({
+        name: c.shortName,
+        jumlah: categoryCounts[c.id] || 0,
+      }));
+  }, [categoryCounts]);
+
+  const filteredRemoteQuestions = useMemo(() => {
+    const q = qSearch.trim().toLowerCase();
+    return remoteQuestions.filter((item) => {
+      if (qCatFilter !== 'semua' && item.category !== qCatFilter) return false;
+      if (qDiffFilter !== 'semua' && item.difficulty !== qDiffFilter) return false;
+      if (q) {
+        return (
+          item.question.toLowerCase().includes(q) ||
+          item.id.toLowerCase().includes(q) ||
+          item.explanation.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [remoteQuestions, qSearch, qCatFilter, qDiffFilter]);
+
+  const filteredCountries = useMemo(() => {
+    const q = worldSearch.trim().toLowerCase();
+    return allCountries.filter((c) => {
+      if (worldContinent !== 'semua' && c.continent !== worldContinent) return false;
+      if (q) {
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.capital.toLowerCase().includes(q) ||
+          c.iso.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [allCountries, worldSearch, worldContinent]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return stats.topPlayers;
+    return stats.topPlayers.filter(
+      (p) =>
+        p.displayName.toLowerCase().includes(q) ||
+        p.friendCode.toLowerCase().includes(q) ||
+        p.uid.toLowerCase().includes(q)
+    );
+  }, [stats.topPlayers, userSearch]);
 
   if (!user || !isAdmin) {
     return (
@@ -158,21 +329,104 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     );
   }
 
+  const triggerDownload = (filename: string, content: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleSaveQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!qForm.question.trim() || qForm.options.some((o) => !o.trim())) {
       setNotice('Isi teks soal dan keempat opsi jawaban.');
       return;
     }
-    await upsertQuestionAdmin({
-      ...qForm,
-      id: qForm.id || `custom-${Date.now()}`,
-    });
+    const id = qForm.id || `custom-${Date.now()}`;
+    await upsertQuestionAdmin({ ...qForm, id });
+    await appendAdminLog(qForm.id ? 'Edit soal' : 'Tambah soal', id);
     setShowQForm(false);
     setQForm(EMPTY_FORM);
     setNotice('Soal berhasil disimpan ke Firestore!');
     loadTabData('questions');
     onRefreshRemoteData();
+  };
+
+  const handleToggleQuestionActive = async (q: Question) => {
+    await upsertQuestionAdmin({ ...q, active: q.active === false });
+    await appendAdminLog(q.active === false ? 'Aktifkan soal' : 'Nonaktifkan soal', q.id);
+    loadTabData('questions');
+    onRefreshRemoteData();
+  };
+
+  const handleDuplicateQuestion = (q: Question) => {
+    setQForm({ ...q, id: '', question: `${q.question} (Salinan)` });
+    setShowQForm(true);
+    setShowImportPanel(false);
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isCsv = file.name.toLowerCase().endsWith('.csv');
+    setImportMode(isCsv ? 'csv' : 'json');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setImportText(text);
+      setImportPreview(isCsv ? parseQuestionImportCsv(text) : parseQuestionImportJson(text));
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleConfirmImport = async () => {
+    const parsed =
+      importPreview ??
+      (importMode === 'csv'
+        ? parseQuestionImportCsv(importText)
+        : parseQuestionImportJson(importText));
+    if (parsed.valid.length === 0) {
+      setNotice('Belum ada soal valid untuk diimpor.');
+      return;
+    }
+    let successCount = 0;
+    for (let i = 0; i < parsed.valid.length; i++) {
+      setImportingProgress(`Mengimpor ${i + 1} / ${parsed.valid.length}...`);
+      try {
+        await upsertQuestionAdmin(parsed.valid[i]);
+        successCount += 1;
+      } catch {
+        // continue
+      }
+    }
+    await appendAdminLog(`Impor soal (${importMode.toUpperCase()})`, `${successCount} soal`);
+    setImportingProgress(null);
+    setShowImportPanel(false);
+    setImportText('');
+    setImportPreview(null);
+    setNotice(`${successCount} dari ${parsed.valid.length} soal berhasil diimpor!`);
+    loadTabData('questions');
+    onRefreshRemoteData();
+  };
+
+  const handleSaveCountry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await upsertCountryAdmin(countryForm);
+      await appendAdminLog('Simpan data negara', countryForm.iso.toUpperCase());
+      setShowCountryForm(false);
+      setCountryForm(EMPTY_COUNTRY);
+      setNotice('Data negara berhasil disimpan ke Firestore.');
+      onRefreshRemoteData();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menyimpan data negara.');
+    }
   };
 
   const handleSaveDaily = async (e: React.FormEvent) => {
@@ -189,7 +443,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       questionIds: ids,
       bonusXp: Number(dailyBonusXp) || 50,
     });
+    await appendAdminLog('Update Daily HAH?!', dailyDate);
     setNotice(`Tantangan Daily HAH?! untuk ${dailyDate} berhasil disimpan!`);
+    onRefreshRemoteData();
+  };
+
+  const handleSaveAppSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveAppSettingsAdmin(appCfg);
+    await appendAdminLog('Update Pengaturan Aplikasi', appCfg.maintenanceMode ? 'maintenance=ON' : 'maintenance=OFF');
+    setNotice('Pengaturan aplikasi berhasil disimpan!');
     onRefreshRemoteData();
   };
 
@@ -202,6 +465,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       type: annType,
       active: true,
     });
+    await appendAdminLog('Terbitkan pengumuman', annTitle);
     setAnnTitle('');
     setAnnBody('');
     setNotice('Pengumuman baru berhasil dipublikasikan.');
@@ -209,17 +473,66 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     onRefreshRemoteData();
   };
 
-  const categoryCounts = allQuestions.reduce<Record<string, number>>((acc, q) => {
-    acc[q.category] = (acc[q.category] || 0) + 1;
-    return acc;
-  }, {});
+  const handleDownloadBackup = () => {
+    const payload = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        appSettings: appCfg,
+        customQuestions: remoteQuestions,
+        countries: allCountries,
+      },
+      null,
+      2
+    );
+    triggerDownload(`hah-backup-${getTodayKey()}.json`, payload, 'application/json;charset=utf-8');
+    setNotice('Backup JSON berhasil diunduh.');
+  };
 
-  const tabs: Array<{ id: AdminTab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'stats', label: 'Statistik', Icon: BarChart3 },
+  const handleConfirmRestore = async () => {
+    try {
+      const parsed = JSON.parse(restoreText) as {
+        appSettings?: RemoteAppSettings;
+        customQuestions?: Question[];
+      };
+      let count = 0;
+      if (parsed.appSettings) {
+        await saveAppSettingsAdmin(parsed.appSettings);
+        count += 1;
+      }
+      if (Array.isArray(parsed.customQuestions)) {
+        for (const q of parsed.customQuestions.slice(0, 100)) {
+          await upsertQuestionAdmin(q);
+          count += 1;
+        }
+      }
+      await appendAdminLog('Restore backup JSON', `${count} item`);
+      setConfirmRestore(false);
+      setRestoreText('');
+      setNotice(`Restore selesai (${count} item diproses).`);
+      onRefreshRemoteData();
+    } catch {
+      setConfirmRestore(false);
+      setNotice('Format JSON backup tidak valid.');
+    }
+  };
+
+  const tabs: Array<{
+    id: AdminTab;
+    label: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'overview', label: 'Ringkasan', Icon: BarChart3 },
     { id: 'questions', label: 'Soal', Icon: Edit3 },
-    { id: 'daily', label: 'Daily', Icon: Calendar },
+    { id: 'categories', label: 'Kategori', Icon: FolderKanban },
+    { id: 'world', label: 'Negara', Icon: Globe },
+    { id: 'users', label: 'Pemain', Icon: Users },
+    { id: 'daily', label: 'Daily & Game', Icon: Calendar },
+    { id: 'leaderboard', label: 'Skor', Icon: Trophy },
     { id: 'reports', label: 'Laporan', Icon: Flag },
-    { id: 'announcements', label: 'Pengumuman', Icon: Megaphone },
+    { id: 'announcements', label: 'Info', Icon: Megaphone },
+    { id: 'achievements', label: 'Badge', Icon: Award },
+    { id: 'logs', label: 'Log', Icon: History },
+    { id: 'backup', label: 'Backup', Icon: Database },
   ];
 
   return (
@@ -250,19 +563,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       )}
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto pb-2">
         {tabs.map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap shrink-0 border-2 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border-2 cursor-pointer ${
               tab === id
                 ? 'bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827] border-slate-900'
                 : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
             }`}
           >
-            <Icon className="w-4 h-4" />
+            <Icon className="w-3.5 h-3.5" />
             {label}
           </button>
         ))}
@@ -274,197 +587,299 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
       )}
 
-      {/* STATS TAB */}
-      {!loading && tab === 'stats' && (
+      {/* OVERVIEW */}
+      {!loading && tab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
-              <p className="text-xs text-slate-500">Pemain Terdaftar</p>
-              <p className="mt-1 font-display font-extrabold text-3xl tabular-nums">{stats.profilesCount}</p>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <p className="text-xs text-slate-500">Pemain Online</p>
+              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{stats.profilesCount}</p>
             </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
-              <p className="text-xs text-slate-500">Skor Masuk</p>
-              <p className="mt-1 font-display font-extrabold text-3xl tabular-nums">{stats.scoresCount}</p>
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <p className="text-xs text-slate-500">Entri Skor</p>
+              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{stats.scoresCount}</p>
             </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
               <p className="text-xs text-slate-500">Soal Lokal</p>
-              <p className="mt-1 font-display font-extrabold text-3xl tabular-nums">{localQuestionCount}</p>
+              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{localQuestionCount}</p>
             </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
-              <p className="text-xs text-slate-500">Total Aktif</p>
-              <p className="mt-1 font-display font-extrabold text-3xl tabular-nums">{allQuestions.length}</p>
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <p className="text-xs text-slate-500">Total Soal Aktif</p>
+              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{allQuestions.length}</p>
+            </div>
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <p className="text-xs text-slate-500">Database Negara</p>
+              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{allCountries.length}</p>
             </div>
           </div>
 
           <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
-            <h2 className="font-display font-extrabold text-base mb-4">Sebaran Kategori Soal</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {Object.values(CATEGORY_META).map((c) => (
-                <div key={c.id} className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3">
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{c.name}</p>
-                  <p className="font-display font-extrabold text-xl tabular-nums text-slate-900 dark:text-white">
-                    {categoryCounts[c.id] || 0}
-                  </p>
-                </div>
-              ))}
+            <h2 className="font-display font-extrabold text-base mb-4">Grafik Sebaran Kategori Soal</h2>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartCategoryData} margin={{ top: 8, right: 8, left: -16, bottom: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.35} />
+                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} angle={-25} textAnchor="end" interval={0} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: 12,
+                      border: '2px solid #111827',
+                      fontSize: 12,
+                      backgroundColor: '#111827',
+                      color: '#fff',
+                    }}
+                  />
+                  <Bar dataKey="jumlah" name="Jumlah Soal" fill="#2563EB" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           </section>
         </div>
       )}
 
-      {/* QUESTIONS CRUD TAB */}
+      {/* QUESTIONS TAB */}
       {!loading && tab === 'questions' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              {questions.length} soal online tambahan tersimpan di Firestore.
+              {remoteQuestions.length} soal online tambahan · {allQuestions.length} total aktif.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setQForm(EMPTY_FORM);
-                setShowQForm(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah Soal Online
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerDownload(
+                    `hah-soal-semua-${getTodayKey()}.json`,
+                    serializeQuestionsForExport(allQuestions),
+                    'application/json;charset=utf-8'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold px-3 py-2 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                JSON
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerDownload(
+                    `hah-soal-semua-${getTodayKey()}.csv`,
+                    serializeQuestionsToCsv(allQuestions),
+                    'text/csv;charset=utf-8'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold px-3 py-2 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowImportPanel((v) => !v);
+                  setShowQForm(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] text-white text-xs font-bold px-3.5 py-2 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Impor JSON/CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQForm(EMPTY_FORM);
+                  setShowQForm(true);
+                  setShowImportPanel(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Tambah Soal
+              </button>
+            </div>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={qSearch}
+                onChange={(e) => setQSearch(e.target.value)}
+                placeholder="Cari soal online..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm"
+              />
+            </div>
+            <select
+              value={qCatFilter}
+              onChange={(e) => setQCatFilter(e.target.value as CategoryId | 'semua')}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+            >
+              <option value="semua">Semua Kategori</option>
+              {Object.values(CATEGORY_META).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <select
+              value={qDiffFilter}
+              onChange={(e) => setQDiffFilter(e.target.value as Difficulty | 'semua')}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+            >
+              <option value="semua">Semua Kesulitan</option>
+              <option value="mudah">Mudah</option>
+              <option value="sedang">Sedang</option>
+              <option value="sulit">Sulit</option>
+            </select>
+          </div>
+
+          {showImportPanel && (
+            <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-[#A855F7] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display font-extrabold text-lg">Impor Soal Massal (JSON / CSV)</h3>
+                  <p className="text-xs text-slate-500">Maksimal 100 soal per impor.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerDownload('template-soal-hah.json', buildSampleImportTemplate(), 'application/json;charset=utf-8')
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Template JSON
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <select
+                  value={importMode}
+                  onChange={(e) => {
+                    setImportMode(e.target.value as 'json' | 'csv');
+                    setImportPreview(null);
+                  }}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold"
+                >
+                  <option value="json">Format JSON</option>
+                  <option value="csv">Format CSV</option>
+                </select>
+                <label className="inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-800 px-4 py-2 text-xs font-bold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  Pilih File (.json / .csv)
+                  <input type="file" accept=".json,.csv,text/csv,application/json" onChange={handleImportFileChange} className="hidden" />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setImportPreview(
+                      importMode === 'csv'
+                        ? parseQuestionImportCsv(importText)
+                        : parseQuestionImportJson(importText)
+                    )
+                  }
+                  className="rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold px-4 py-2 cursor-pointer"
+                >
+                  Validasi
+                </button>
+              </div>
+              <textarea
+                rows={5}
+                value={importText}
+                onChange={(e) => {
+                  setImportText(e.target.value);
+                  setImportPreview(null);
+                }}
+                placeholder={
+                  importMode === 'csv'
+                    ? 'id,question,optionA,optionB,optionC,optionD,correctIndex,explanation,category,difficulty,timeLimit,isTrap'
+                    : '[ { "question": "...", "options": ["A","B","C","D"], "correctIndex": 0, ... } ]'
+                }
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-mono"
+              />
+              {importPreview && (
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-emerald-600">{importPreview.valid.length} soal valid siap diimpor.</p>
+                  {importPreview.errors.slice(0, 6).map((err, i) => (
+                    <p key={i} className="text-xs text-rose-600">{err.message}</p>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(importingProgress) || !importPreview || importPreview.valid.length === 0}
+                  onClick={handleConfirmImport}
+                  className="rounded-xl bg-[#A855F7] text-white text-xs font-bold px-5 py-2.5 cursor-pointer disabled:opacity-50"
+                >
+                  {importingProgress ?? `Impor ${importPreview?.valid.length ?? 0} Soal`}
+                </button>
+                <button type="button" onClick={() => setShowImportPanel(false)} className="rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold px-4 py-2.5 cursor-pointer">
+                  Tutup
+                </button>
+              </div>
+            </div>
+          )}
 
           {showQForm && (
             <form onSubmit={handleSaveQuestion} className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 space-y-4">
-              <h3 className="font-display font-extrabold text-lg">
-                {qForm.id ? 'Edit Soal' : 'Soal Baru'}
-              </h3>
-              <textarea
-                rows={2}
-                required
-                value={qForm.question}
-                onChange={(e) => setQForm({ ...qForm, question: e.target.value })}
-                placeholder="Teks pertanyaan..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm"
-              />
+              <h3 className="font-display font-extrabold text-lg">{qForm.id ? 'Edit Soal' : 'Soal Baru'}</h3>
+              <textarea rows={2} required value={qForm.question} onChange={(e) => setQForm({ ...qForm, question: e.target.value })} placeholder="Teks pertanyaan..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {qForm.options.map((opt, idx) => (
-                  <input
-                    key={idx}
-                    type="text"
-                    required
-                    value={opt}
-                    onChange={(e) => {
-                      const next = [...qForm.options] as [string, string, string, string];
-                      next[idx] = e.target.value;
-                      setQForm({ ...qForm, options: next });
-                    }}
-                    placeholder={`Opsi ${['A', 'B', 'C', 'D'][idx]}`}
-                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm"
-                  />
+                  <input key={idx} type="text" required value={opt} onChange={(e) => { const next = [...qForm.options] as [string, string, string, string]; next[idx] = e.target.value; setQForm({ ...qForm, options: next }); }} placeholder={`Opsi ${['A', 'B', 'C', 'D'][idx]}`} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
                 ))}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <select
-                  value={qForm.correctIndex}
-                  onChange={(e) => setQForm({ ...qForm, correctIndex: Number(e.target.value) as 0 | 1 | 2 | 3 })}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-                >
+                <select value={qForm.correctIndex} onChange={(e) => setQForm({ ...qForm, correctIndex: Number(e.target.value) as 0 | 1 | 2 | 3 })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
                   <option value={0}>Benar: A</option>
                   <option value={1}>Benar: B</option>
                   <option value={2}>Benar: C</option>
                   <option value={3}>Benar: D</option>
                 </select>
-                <select
-                  value={qForm.category}
-                  onChange={(e) => setQForm({ ...qForm, category: e.target.value as CategoryId })}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-                >
+                <select value={qForm.category} onChange={(e) => setQForm({ ...qForm, category: e.target.value as CategoryId })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
                   {Object.values(CATEGORY_META).map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
-                <select
-                  value={qForm.difficulty}
-                  onChange={(e) => setQForm({ ...qForm, difficulty: e.target.value as Difficulty })}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-                >
+                <select value={qForm.difficulty} onChange={(e) => setQForm({ ...qForm, difficulty: e.target.value as Difficulty })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
                   <option value="mudah">Mudah</option>
                   <option value="sedang">Sedang</option>
                   <option value="sulit">Sulit</option>
                 </select>
-                <input
-                  type="number"
-                  min={5}
-                  max={30}
-                  value={qForm.timeLimit}
-                  onChange={(e) => setQForm({ ...qForm, timeLimit: Number(e.target.value) })}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-                />
+                <input type="number" min={5} max={30} value={qForm.timeLimit} onChange={(e) => setQForm({ ...qForm, timeLimit: Number(e.target.value) })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
               </div>
-              <input
-                type="text"
-                required
-                value={qForm.explanation}
-                onChange={(e) => setQForm({ ...qForm, explanation: e.target.value })}
-                placeholder="Penjelasan jawaban..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm"
-              />
-              <label className="inline-flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={Boolean(qForm.isTrap)}
-                  onChange={(e) => setQForm({ ...qForm, isTrap: e.target.checked })}
-                />
-                Tandai sebagai soal Mode Jebakan
-              </label>
+              <input type="text" required value={qForm.explanation} onChange={(e) => setQForm({ ...qForm, explanation: e.target.value })} placeholder="Penjelasan jawaban..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={Boolean(qForm.isTrap)} onChange={(e) => setQForm({ ...qForm, isTrap: e.target.checked })} /> Soal Jebakan</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={qForm.active !== false} onChange={(e) => setQForm({ ...qForm, active: e.target.checked })} /> Aktif</label>
+              </div>
               <div className="flex gap-2">
-                <button type="submit" className="rounded-xl bg-[#2563EB] text-white text-sm font-bold px-5 py-2.5 cursor-pointer">
-                  Simpan Soal
-                </button>
-                <button type="button" onClick={() => setShowQForm(false)} className="rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-bold px-5 py-2.5 cursor-pointer">
-                  Batal
-                </button>
+                <button type="submit" className="rounded-xl bg-[#2563EB] text-white text-sm font-bold px-5 py-2.5 cursor-pointer">Simpan Soal</button>
+                <button type="button" onClick={() => setShowQForm(false)} className="rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-bold px-5 py-2.5 cursor-pointer">Batal</button>
               </div>
             </form>
           )}
 
           <div className="space-y-2.5">
-            {questions.length === 0 ? (
+            {filteredRemoteQuestions.length === 0 ? (
               <p className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-sm text-slate-500">
-                Belum ada soal online tambahan. Aplikasi tetap memakai {localQuestionCount} soal lokal bawaan.
+                Belum ada soal online yang cocok. Aplikasi tetap aktif memakai {localQuestionCount} soal lokal bawaan.
               </p>
             ) : (
-              questions.map((q) => (
+              filteredRemoteQuestions.map((q) => (
                 <div key={q.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-500">
-                      {q.category} · {q.difficulty} · {q.timeLimit} dtk {q.isTrap ? '· Jebakan' : ''}
+                      {q.category} · {q.difficulty} · {q.timeLimit} dtk · {q.active === false ? 'Nonaktif' : 'Aktif'}
                     </p>
                     <p className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">{q.question}</p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQForm(q);
-                        setShowQForm(true);
-                      }}
-                      aria-label="Edit soal"
-                      className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await deleteQuestionAdmin(q.id);
-                        loadTabData('questions');
-                        onRefreshRemoteData();
-                      }}
-                      aria-label="Hapus soal"
-                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <button type="button" onClick={() => setPreviewQ(q)} aria-label="Preview soal" className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"><Eye className="w-4 h-4" /></button>
+                    <button type="button" onClick={() => handleDuplicateQuestion(q)} aria-label="Duplikat soal" className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"><Copy className="w-4 h-4" /></button>
+                    <button type="button" onClick={() => handleToggleQuestionActive(q)} className="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 cursor-pointer">{q.active === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
+                    <button type="button" onClick={() => { setQForm(q); setShowQForm(true); }} aria-label="Edit soal" className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"><Edit3 className="w-4 h-4" /></button>
+                    <button type="button" onClick={async () => { await deleteQuestionAdmin(q.id); await appendAdminLog('Hapus soal', q.id); loadTabData('questions'); onRefreshRemoteData(); }} aria-label="Hapus soal" className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                   </div>
                 </div>
               ))
@@ -473,36 +888,216 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
       )}
 
-      {/* DAILY CHALLENGE TAB */}
+      {/* CATEGORIES TAB */}
+      {!loading && tab === 'categories' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Object.values(CATEGORY_META)
+            .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+            .map((cat) => (
+              <div key={cat.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span style={{ backgroundColor: cat.color }} className="w-3.5 h-3.5 rounded-full" />
+                  <span className="font-mono text-xs font-bold text-slate-500">#{cat.order} · {cat.id}</span>
+                </div>
+                <h3 className="font-display font-extrabold text-base">{cat.name}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{cat.description}</p>
+                <p className="text-sm font-extrabold text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                  {categoryCounts[cat.id] || 0} soal aktif
+                </p>
+              </div>
+            ))}
+        </div>
+      )}
+
+      {/* WORLD DATABASE TAB */}
+      {!loading && tab === 'world' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input type="search" value={worldSearch} onChange={(e) => setWorldSearch(e.target.value)} placeholder="Cari negara / ibu kota..." className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm" />
+              </div>
+              <select value={worldContinent} onChange={(e) => setWorldContinent(e.target.value as WorldContinent | 'semua')} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm">
+                <option value="semua">Semua Benua ({allCountries.length})</option>
+                {WORLD_CONTINENTS.map((cont) => (
+                  <option key={cont} value={cont}>{cont}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => triggerDownload(`hah-countries-${getTodayKey()}.json`, JSON.stringify(allCountries, null, 2), 'application/json;charset=utf-8')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-bold cursor-pointer"><Download className="w-3.5 h-3.5" /> Ekspor JSON</button>
+              <button type="button" onClick={() => { setCountryForm(EMPTY_COUNTRY); setShowCountryForm(true); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white px-4 py-2 text-xs font-bold cursor-pointer"><Plus className="w-3.5 h-3.5" /> Tambah/Override</button>
+            </div>
+          </div>
+
+          {showCountryForm && (
+            <form onSubmit={handleSaveCountry} className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-[#2563EB] p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input type="text" required maxLength={2} value={countryForm.iso} onChange={(e) => setCountryForm({ ...countryForm, iso: e.target.value.toLowerCase() })} placeholder="Kode ISO (mis. id)" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-mono" />
+              <input type="text" required value={countryForm.name} onChange={(e) => setCountryForm({ ...countryForm, name: e.target.value })} placeholder="Nama Indonesia" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              <input type="text" required value={countryForm.capital} onChange={(e) => setCountryForm({ ...countryForm, capital: e.target.value })} placeholder="Ibu Kota" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              <select value={countryForm.continent} onChange={(e) => setCountryForm({ ...countryForm, continent: e.target.value as WorldContinent })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+                {WORLD_CONTINENTS.map((cont) => (<option key={cont} value={cont}>{cont}</option>))}
+              </select>
+              <select value={countryForm.difficulty} onChange={(e) => setCountryForm({ ...countryForm, difficulty: e.target.value as Difficulty })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+                <option value="mudah">Mudah</option>
+                <option value="sedang">Sedang</option>
+                <option value="sulit">Sulit</option>
+              </select>
+              <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={countryForm.active !== false} onChange={(e) => setCountryForm({ ...countryForm, active: e.target.checked })} /> Aktif di kuis</label>
+              <input type="text" value={countryForm.fact} onChange={(e) => setCountryForm({ ...countryForm, fact: e.target.value })} placeholder="Fakta singkat..." className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              <div className="sm:col-span-2 flex gap-2">
+                <button type="submit" className="rounded-xl bg-[#2563EB] text-white text-xs font-bold px-5 py-2.5 cursor-pointer">Simpan Negara</button>
+                <button type="button" onClick={() => setShowCountryForm(false)} className="rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold px-4 py-2.5 cursor-pointer">Batal</button>
+              </div>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[520px] overflow-y-auto pr-1">
+            {filteredCountries.slice(0, 60).map((c) => (
+              <div key={c.iso} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 flex items-center gap-3">
+                <FlagIcon iso={c.iso} size="sm" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-sm truncate">{c.name} <span className="font-mono text-[10px] text-slate-400">{c.iso.toUpperCase()}</span></p>
+                  <p className="text-xs text-slate-500 truncate">{c.capital} · {c.continent}</p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button type="button" onClick={() => { setCountryForm(c); setShowCountryForm(true); }} aria-label="Edit negara" className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"><Edit3 className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={async () => { await deleteCountryAdmin(c.iso); onRefreshRemoteData(); setNotice(`Override ${c.iso.toUpperCase()} dihapus.`); }} aria-label="Hapus override" className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+          {filteredCountries.length > 60 && (
+            <p className="text-xs text-slate-500">Menampilkan 60 dari {filteredCountries.length} negara. Gunakan pencarian untuk menyaring lebih spesifik.</p>
+          )}
+        </div>
+      )}
+
+      {/* USERS TAB */}
+      {!loading && tab === 'users' && (
+        <div className="space-y-4">
+          <div className="relative max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input type="search" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Cari nama atau kode teman..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm" />
+          </div>
+          <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                  <th className="py-3 px-4">Nama</th>
+                  <th className="py-3 px-3">Kode</th>
+                  <th className="py-3 px-3 text-right">Level</th>
+                  <th className="py-3 px-3 text-right">XP</th>
+                  <th className="py-3 px-3 text-right">Main</th>
+                  <th className="py-3 px-4 text-right">Best</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredUsers.map((p) => (
+                  <tr key={p.uid}>
+                    <td className="py-3 px-4 font-bold">{p.displayName}</td>
+                    <td className="py-3 px-3 font-mono text-xs">{p.friendCode}</td>
+                    <td className="py-3 px-3 text-right tabular-nums">{p.level}</td>
+                    <td className="py-3 px-3 text-right tabular-nums">{p.xp.toLocaleString('id-ID')}</td>
+                    <td className="py-3 px-3 text-right tabular-nums">{p.gamesPlayed}</td>
+                    <td className="py-3 px-4 text-right font-bold text-[#2563EB] dark:text-[#60A5FA] tabular-nums">{p.bestScore.toLocaleString('id-ID')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* DAILY & GAME SETTINGS TAB */}
       {!loading && tab === 'daily' && (
-        <form onSubmit={handleSaveDaily} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 max-w-xl">
-          <h2 className="font-display font-extrabold text-lg">Konfigurasi Daily HAH?!</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Tanggal</label>
-              <input type="date" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <form onSubmit={handleSaveDaily} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+            <h2 className="font-display font-extrabold text-lg">Konfigurasi Daily HAH?!</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Tanggal</label>
+                <input type="date" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Bonus XP</label>
+                <input type="number" min={0} max={500} value={dailyBonusXp} onChange={(e) => setDailyBonusXp(Number(e.target.value))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Bonus XP</label>
-              <input type="number" min={0} max={500} value={dailyBonusXp} onChange={(e) => setDailyBonusXp(Number(e.target.value))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+            <input type="text" value={dailyTitle} onChange={(e) => setDailyTitle(e.target.value)} placeholder="Judul tantangan" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+            <input type="text" value={dailyDesc} onChange={(e) => setDailyDesc(e.target.value)} placeholder="Deskripsi singkat" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+            <input type="text" value={dailyIdsText} onChange={(e) => setDailyIdsText(e.target.value)} placeholder="ID Soal (pisahkan koma, opsional)" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-mono" />
+            <button type="submit" className="rounded-xl bg-[#A855F7] text-white font-bold text-sm px-5 py-2.5 cursor-pointer">Simpan Daily Challenge</button>
+          </form>
+
+          <form onSubmit={handleSaveAppSettings} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+            <h2 className="font-display font-extrabold text-lg">Pengaturan Global Game</h2>
+            <input type="text" value={appCfg.bannerHeadline} onChange={(e) => setAppCfg({ ...appCfg, bannerHeadline: e.target.value })} placeholder="Headline hero beranda" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+            <input type="text" value={appCfg.bannerSubtitle} onChange={(e) => setAppCfg({ ...appCfg, bannerSubtitle: e.target.value })} placeholder="Subjudul hero beranda (opsional)" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Soal Daily</label>
+                <input type="number" min={5} max={30} value={appCfg.defaultDailyCount} onChange={(e) => setAppCfg({ ...appCfg, defaultDailyCount: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Nyawa Survival</label>
+                <input type="number" min={1} max={5} value={appCfg.survivalLives} onChange={(e) => setAppCfg({ ...appCfg, survivalLives: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Timer Speed</label>
+                <input type="number" min={5} max={15} value={appCfg.speedTimerSec} onChange={(e) => setAppCfg({ ...appCfg, speedTimerSec: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
+              </div>
             </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Judul Tantangan</label>
-            <input type="text" value={dailyTitle} onChange={(e) => setDailyTitle(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Deskripsi</label>
-            <input type="text" value={dailyDesc} onChange={(e) => setDailyDesc(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">ID Soal Pilihan (pisahkan koma, opsional)</label>
-            <input type="text" value={dailyIdsText} onChange={(e) => setDailyIdsText(e.target.value)} placeholder="log-01, abs-02, bud-03, ..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-mono" />
-          </div>
-          <button type="submit" className="rounded-xl bg-[#A855F7] text-white font-bold text-sm px-5 py-2.5 cursor-pointer">
-            Simpan Daily Challenge
-          </button>
-        </form>
+            <label className="inline-flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={appCfg.maintenanceMode} onChange={(e) => setAppCfg({ ...appCfg, maintenanceMode: e.target.checked })} />
+              Aktifkan Mode Pemeliharaan
+            </label>
+            <button type="submit" className="rounded-xl bg-[#2563EB] text-white font-bold text-sm px-5 py-2.5 cursor-pointer block">Simpan Pengaturan</button>
+          </form>
+        </div>
+      )}
+
+      {/* LEADERBOARD MODERATION TAB */}
+      {!loading && tab === 'leaderboard' && (
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                <th className="py-3 px-4">Pemain</th>
+                <th className="py-3 px-3">Mode</th>
+                <th className="py-3 px-3 text-right">Benar</th>
+                <th className="py-3 px-3 text-right">Skor</th>
+                <th className="py-3 px-3 text-center">Status</th>
+                <th className="py-3 px-4 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {leaderEntries.map((entry) => {
+                const cap = maxTheoreticalScore(entry.totalQuestions, entry.correctCount);
+                const suspicious = entry.score > cap || entry.durationSec < entry.totalQuestions * 0.5;
+                return (
+                  <tr key={entry.id}>
+                    <td className="py-3 px-4 font-bold">{entry.displayName}</td>
+                    <td className="py-3 px-3 capitalize text-xs">{entry.mode}</td>
+                    <td className="py-3 px-3 text-right tabular-nums">{entry.correctCount}/{entry.totalQuestions}</td>
+                    <td className="py-3 px-3 text-right font-bold tabular-nums">{entry.score.toLocaleString('id-ID')}</td>
+                    <td className="py-3 px-3 text-center">
+                      {suspicious ? (
+                        <span className="text-xs font-bold text-rose-600">Anomali</span>
+                      ) : (
+                        <span className="text-xs font-semibold text-emerald-600">Valid</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button type="button" onClick={() => setConfirmDeleteScoreId(entry.id)} className="text-xs font-bold text-rose-600 hover:underline cursor-pointer">Hapus</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {/* REPORTS TAB */}
@@ -510,40 +1105,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         <div className="space-y-3">
           {reports.length === 0 ? (
             <p className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-sm text-slate-500">
-              Belum ada laporan soal masuk.
+              Belum ada laporan soal atau feedback masuk.
             </p>
           ) : (
             reports.map((r) => (
               <div key={r.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-bold text-[#FF5C8A]">
-                    {r.reason} · Status: {r.status}
-                  </p>
+                  <p className="text-xs font-bold text-[#FF5C8A]">{r.reason} · Status: {r.status}</p>
                   <span className="text-xs font-mono text-slate-400">{r.questionId}</span>
                 </div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white">{r.questionPreview}</p>
+                <p className="text-sm font-bold">{r.questionPreview}</p>
                 <p className="text-xs text-slate-600 dark:text-slate-300">{r.details}</p>
                 <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await updateReportStatusAdmin(r.id, 'resolved', 'Sudah diperiksa dan ditindaklanjuti.');
-                      loadTabData('reports');
-                    }}
-                    className="rounded-lg bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 cursor-pointer"
-                  >
-                    Selesai
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await updateReportStatusAdmin(r.id, 'dismissed', 'Laporan ditolak setelah pengecekan.');
-                      loadTabData('reports');
-                    }}
-                    className="rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-bold px-3 py-1.5 cursor-pointer"
-                  >
-                    Abaikan
-                  </button>
+                  <button type="button" onClick={async () => { await updateReportStatusAdmin(r.id, 'resolved', 'Sudah ditindaklanjuti.'); await appendAdminLog('Resolve laporan', r.id); loadTabData('reports'); }} className="rounded-lg bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 cursor-pointer">Selesai</button>
+                  <button type="button" onClick={async () => { await updateReportStatusAdmin(r.id, 'dismissed', 'Laporan diabaikan.'); await appendAdminLog('Dismiss laporan', r.id); loadTabData('reports'); }} className="rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-bold px-3 py-1.5 cursor-pointer">Abaikan</button>
                 </div>
               </div>
             ))
@@ -557,16 +1132,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           <form onSubmit={handleSaveAnnouncement} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3 max-w-xl">
             <h2 className="font-display font-extrabold text-lg">Buat Pengumuman</h2>
             <input type="text" required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Judul pengumuman" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
-            <textarea rows={2} required value={annBody} onChange={(e) => setAnnBody(e.target.value)} placeholder="Isi pesan singkat untuk pemain..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
+            <textarea rows={2} required value={annBody} onChange={(e) => setAnnBody(e.target.value)} placeholder="Isi pesan singkat..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
             <div className="flex items-center gap-3">
               <select value={annType} onChange={(e) => setAnnType(e.target.value as typeof annType)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
                 <option value="info">Info</option>
                 <option value="event">Event</option>
                 <option value="warning">Peringatan</option>
               </select>
-              <button type="submit" className="rounded-xl bg-[#2563EB] text-white font-bold text-sm px-5 py-2 cursor-pointer">
-                Terbitkan
-              </button>
+              <button type="submit" className="rounded-xl bg-[#2563EB] text-white font-bold text-sm px-5 py-2 cursor-pointer">Terbitkan</button>
             </div>
           </form>
 
@@ -575,23 +1148,131 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div key={a.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold text-slate-500">{a.type} · {a.active ? 'Aktif' : 'Nonaktif'}</p>
-                  <p className="font-bold text-sm text-slate-900 dark:text-white">{a.title}</p>
+                  <p className="font-bold text-sm">{a.title}</p>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{a.body}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await deleteAnnouncementAdmin(a.id);
-                    loadTabData('announcements');
-                    onRefreshRemoteData();
-                  }}
-                  aria-label="Hapus pengumuman"
-                  className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <button type="button" onClick={async () => { await deleteAnnouncementAdmin(a.id); await appendAdminLog('Hapus pengumuman', a.id); loadTabData('announcements'); onRefreshRemoteData(); }} aria-label="Hapus pengumuman" className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* ACHIEVEMENTS TAB */}
+      {!loading && tab === 'achievements' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {ACHIEVEMENTS.map((ach) => (
+            <div key={ach.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center gap-3">
+              <span style={{ backgroundColor: ach.color }} className="w-10 h-10 rounded-xl text-white font-bold inline-flex items-center justify-center shrink-0">★</span>
+              <div>
+                <p className="font-display font-bold text-sm">{ach.title}</p>
+                <p className="text-xs text-slate-500">{ach.description}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* LOGS TAB */}
+      {!loading && tab === 'logs' && (
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+          {logs.length === 0 ? (
+            <p className="p-6 text-sm text-slate-500">Belum ada log aktivitas admin tercatat.</p>
+          ) : (
+            logs.map((entry) => (
+              <div key={entry.id} className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-bold text-slate-900 dark:text-white">{entry.action}</span>{' '}
+                  <span className="text-slate-500">({entry.target})</span>
+                </div>
+                <div className="text-slate-400 font-mono">
+                  {entry.adminEmail} · {entry.timestampIso?.slice(0, 16).replace('T', ' ')}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* BACKUP & RESTORE TAB */}
+      {!loading && tab === 'backup' && (
+        <div className="space-y-5 max-w-2xl">
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+            <h2 className="font-display font-extrabold text-lg">Backup Database</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Unduh cadangan JSON berisi pengaturan global, soal online tambahan, dan daftar negara.
+            </p>
+            <button type="button" onClick={handleDownloadBackup} className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] text-white text-sm font-bold px-5 py-2.5 cursor-pointer">
+              <Download className="w-4 h-4" />
+              Unduh Backup JSON
+            </button>
+          </section>
+
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+            <h2 className="font-display font-extrabold text-lg">Restore dari Backup JSON</h2>
+            <textarea rows={5} value={restoreText} onChange={(e) => setRestoreText(e.target.value)} placeholder="Tempel isi file backup JSON di sini..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-xs font-mono" />
+            <button type="button" disabled={!restoreText.trim()} onClick={() => setConfirmRestore(true)} className="rounded-xl bg-[#A855F7] text-white text-sm font-bold px-5 py-2.5 cursor-pointer disabled:opacity-50">
+              Pulihkan Data
+            </button>
+          </section>
+        </div>
+      )}
+
+      {/* Preview Question Modal */}
+      {previewQ && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 p-6 space-y-3">
+            <p className="text-xs font-bold text-[#2563EB]">{previewQ.category} · {previewQ.difficulty}</p>
+            <h3 className="font-display font-extrabold text-lg">{previewQ.question}</h3>
+            <ul className="space-y-1.5 text-sm">
+              {previewQ.options.map((o, i) => (
+                <li key={i} className={`p-2 rounded-lg ${i === previewQ.correctIndex ? 'bg-emerald-100 dark:bg-emerald-950/60 font-bold' : 'bg-slate-100 dark:bg-slate-800'}`}>
+                  {['A', 'B', 'C', 'D'][i]}. {o}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-slate-500">{previewQ.explanation}</p>
+            <button type="button" onClick={() => setPreviewQ(null)} className="w-full rounded-xl bg-slate-900 text-white text-xs font-bold py-2.5 cursor-pointer">Tutup</button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Score */}
+      {confirmDeleteScoreId && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 p-6 space-y-4">
+            <h3 className="font-display font-extrabold text-lg">Hapus Entri Skor?</h3>
+            <p className="text-sm text-slate-500">Tindakan ini akan menghapus skor tersebut dari leaderboard global secara permanen.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setConfirmDeleteScoreId(null)} className="rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-bold py-2.5 cursor-pointer">Batal</button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const id = confirmDeleteScoreId;
+                  setConfirmDeleteScoreId(null);
+                  await deleteLeaderboardEntryAdmin(id);
+                  await appendAdminLog('Hapus skor leaderboard', id);
+                  loadTabData('leaderboard');
+                }}
+                className="rounded-xl bg-rose-600 text-white text-sm font-bold py-2.5 cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Restore */}
+      {confirmRestore && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 p-6 space-y-4">
+            <h3 className="font-display font-extrabold text-lg">Konfirmasi Restore</h3>
+            <p className="text-sm text-slate-500">Data yang cocok di Firestore akan diperbarui dari JSON backup. Lanjutkan?</p>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setConfirmRestore(false)} className="rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-bold py-2.5 cursor-pointer">Batal</button>
+              <button type="button" onClick={handleConfirmRestore} className="rounded-xl bg-[#A855F7] text-white text-sm font-bold py-2.5 cursor-pointer">Ya, Pulihkan</button>
+            </div>
           </div>
         </div>
       )}
