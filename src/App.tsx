@@ -41,18 +41,43 @@ import {
 import { playClickSound, playFinishSound, setBackgroundMusic } from './game/sound';
 import { auth, googleProvider, testConnection } from './lib/firebase';
 import {
-  checkIsAdmin,
   fetchActiveAnnouncements,
   fetchAppSettings,
   fetchDailyChallenge,
+  fetchFriendships,
   fetchRemoteActiveQuestions,
   fetchRemoteCountries,
+  removeFriendship,
+  sendFriendRequest,
   submitLeaderboardEntry,
   syncUserAccountDocs,
 } from './lib/firestoreService';
+import {
+  blockUser,
+  createDefaultExtendedProfile,
+  fetchBlockedUsers,
+  fetchExtendedProfile,
+  getUserAdminRole,
+  setOnlinePresence,
+  upsertExtendedProfile,
+} from './lib/socialService';
+import { subscribeActiveAdminEvents } from './lib/eventTournamentService';
+import {
+  sendVoiceCallRequest,
+  subscribeIncomingVoiceCalls,
+  updateVoiceCallStatus,
+} from './lib/voiceService';
+import {
+  AdminAbuseEvent,
+  AdminRole,
+  ExtendedUserProfile,
+  VoiceCallRequest,
+} from './types/social';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { AppShell } from './components/AppShell';
 import { TutorialModal } from './components/TutorialModal';
+import { IncomingCallModal } from './components/IncomingCallModal';
+import { VoicePanel } from './components/VoicePanel';
 import { HomePage } from './pages/HomePage';
 import { ModesPage } from './pages/ModesPage';
 import { WorldChallengePage } from './pages/WorldChallengePage';
@@ -62,10 +87,15 @@ import { QuizPlayPage } from './pages/QuizPlayPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { PublicProfileModal } from './pages/PublicProfileModal';
 import { FriendsPage } from './pages/FriendsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { MultiplayerPage } from './pages/MultiplayerPage';
+import { CommunityPage } from './pages/CommunityPage';
+import { MessagesPage } from './pages/MessagesPage';
+import { TournamentsPage } from './pages/TournamentsPage';
+import { WatchBroadcastPage } from './pages/WatchBroadcastPage';
 
 interface ActiveSession {
   key: number;
@@ -89,7 +119,17 @@ export default function App() {
   const [localScores, setLocalScores] = useState<LocalScoreRow[]>(() => loadLocalLeaderboard());
 
   const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [adminRole, setAdminRole] = useState<AdminRole>('user');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [extendedProfile, setExtendedProfile] = useState<ExtendedUserProfile | null>(null);
+  const [activeEvent, setActiveEvent] = useState<AdminAbuseEvent | null>(null);
+  const [incomingCall, setIncomingCall] = useState<VoiceCallRequest | null>(null);
+  const [activeCallRoom, setActiveCallRoom] = useState<{ roomId: string; peerName: string } | null>(null);
+  const [watchRoomId, setWatchRoomId] = useState<string>('DEMO01');
+  const [profileModalUid, setProfileModalUid] = useState<string | null>(null);
+  const [dmTargetProfile, setDmTargetProfile] = useState<ExtendedUserProfile | null>(null);
+  const [blockedIds, setBlockedIds] = useState<string[]>([]);
+  const [friendUids, setFriendUids] = useState<string[]>([]);
   const [authReady, setAuthReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
@@ -164,22 +204,87 @@ export default function App() {
     setRemoteSettings(appCfg);
   }, []);
 
-  // Initial Firebase connectivity check & auth listener
+  // Initial Firebase connectivity check, auth listener, RBAC, extended profile & live events
   useEffect(() => {
     testConnection().catch(() => {});
     loadRemotePublicData().catch(() => {});
 
+    const unsubEvents = subscribeActiveAdminEvents((events) => {
+      const now = Date.now();
+      const live =
+        events.find((e) => e.status === 'active' && e.endTimeMs > now) ||
+        events.find((e) => e.status === 'scheduled' && e.startTimeMs > now) ||
+        null;
+      setActiveEvent(live);
+    });
+
+    let unsubCalls: (() => void) | null = null;
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
+      if (unsubCalls) {
+        unsubCalls();
+        unsubCalls = null;
+      }
       if (nextUser) {
-        const adminFlag = await checkIsAdmin(nextUser.uid, nextUser.email, nextUser.emailVerified);
-        setIsAdmin(adminFlag);
+        const role = await getUserAdminRole(nextUser.uid, nextUser.email, nextUser.emailVerified);
+        setAdminRole(role);
+        setIsAdmin(role !== 'user');
+
+        const existing = await fetchExtendedProfile(nextUser.uid);
+        if (existing) {
+          setExtendedProfile(existing);
+          setOnlinePresence(nextUser.uid, true).catch(() => {});
+        } else {
+          const def = createDefaultExtendedProfile(
+            nextUser.uid,
+            nextUser.displayName || progress.displayName,
+            progress.avatarId,
+            progress.friendCode
+          );
+          setExtendedProfile(def);
+          if (nextUser.emailVerified && navigator.onLine) {
+            upsertExtendedProfile(def, true).catch(() => {});
+          }
+        }
+
+        fetchBlockedUsers(nextUser.uid)
+          .then((list) => setBlockedIds(list.map((b) => b.blockedUid)))
+          .catch(() => {});
+        fetchFriendships(nextUser.uid)
+          .then((list) =>
+            setFriendUids(
+              list
+                .filter((f) => f.status === 'accepted')
+                .map((f) => (f.requesterUid === nextUser.uid ? f.recipientUid : f.requesterUid))
+            )
+          )
+          .catch(() => {});
+
+        unsubCalls = subscribeIncomingVoiceCalls(nextUser.uid, setIncomingCall);
       } else {
+        setAdminRole('user');
         setIsAdmin(false);
+        setExtendedProfile(null);
+        setIncomingCall(null);
+        setBlockedIds([]);
+        setFriendUids([]);
       }
       setAuthReady(true);
     });
-    return () => unsub();
+
+    const handleBeforeUnload = () => {
+      if (auth.currentUser) {
+        setOnlinePresence(auth.currentUser.uid, false).catch(() => {});
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      unsubEvents();
+      if (unsubCalls) unsubCalls();
+      unsub();
+    };
   }, [loadRemotePublicData]);
 
   // Start Solo / Daily / Survival / Trap / Speed / Mix / Practice session
@@ -269,10 +374,46 @@ export default function App() {
     [allCountries, settings.soundEnabled, showToast]
   );
 
+  const openWatch = useCallback((roomId: string) => {
+    const clean = roomId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'DEMO01';
+    setWatchRoomId(clean);
+    setRoute('watch');
+    if (window.location.pathname !== `/watch/${clean}`) {
+      window.history.pushState({}, '', `/watch/${clean}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const syncRouteFromLocation = useCallback(() => {
+    const match = window.location.pathname.match(/^\/watch\/([A-Za-z0-9_-]{4,16})$/i);
+    if (match) {
+      setWatchRoomId(match[1].toUpperCase());
+      setRoute('watch');
+      return true;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const watchParam = params.get('watch');
+    if (watchParam) {
+      const clean = watchParam.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+      if (clean.length >= 4) {
+        setWatchRoomId(clean);
+        setRoute('watch');
+        return true;
+      }
+    }
+    const profileParam = params.get('profile');
+    if (profileParam && profileParam.length >= 6) {
+      setProfileModalUid(profileParam);
+    }
+    return false;
+  }, []);
+
   const autostartDoneRef = useRef(false);
   useEffect(() => {
     if (autostartDoneRef.current) return;
     autostartDoneRef.current = true;
+    if (syncRouteFromLocation()) return;
+
     const params = new URLSearchParams(window.location.search);
     const challengeVal = Number(params.get('challenge'));
     if (Number.isFinite(challengeVal) && challengeVal > 0 && challengeVal <= 50000) {
@@ -290,7 +431,17 @@ export default function App() {
     if (params.get('autostart') === '1') {
       startGame('solo', 'semua', 'semua');
     }
-  }, [startGame]);
+  }, [startGame, syncRouteFromLocation]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (!syncRouteFromLocation() && route === 'watch') {
+        setRoute('home');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [syncRouteFromLocation, route]);
 
   // Sync queued offline leaderboard entries whenever online & signed in
   const flushPendingSync = useCallback(async () => {
@@ -394,19 +545,25 @@ export default function App() {
     async (answers: AnswerResult[], durationSec: number) => {
       if (!activeSession) return;
 
-      const score = answers.reduce((sum, a) => sum + a.totalPoints, 0);
+      const isEventLive = Boolean(activeEvent && activeEvent.status === 'active' && activeEvent.endTimeMs > Date.now());
+      const scoreMultiplier = isEventLive && activeEvent?.effects.includes('double_score') ? 2 : 1;
+      const xpMultiplier = isEventLive && activeEvent?.effects.includes('double_xp') ? 2 : 1;
+
+      const baseScore = answers.reduce((sum, a) => sum + a.totalPoints, 0);
+      const score = baseScore * scoreMultiplier;
       const correctCount = answers.filter((a) => a.isCorrect).length;
       const totalQuestions = answers.length || activeSession.questions.length;
       const accuracy = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
       const maxCombo = answers.reduce((m, a) => Math.max(m, a.comboAfter), 0);
       const totalSpeedBonus = answers.reduce((s, a) => s + a.speedBonus, 0);
       const totalComboBonus = answers.reduce((s, a) => s + a.comboBonus, 0);
-      const xpEarned = calculateXpEarned({
-        mode: activeSession.mode,
-        score,
-        correctCount,
-        totalQuestions,
-      });
+      const xpEarned =
+        calculateXpEarned({
+          mode: activeSession.mode,
+          score,
+          correctCount,
+          totalQuestions,
+        }) * xpMultiplier;
 
       const prevBest = progress.bestByMode[activeSession.mode] ?? 0;
       const isNewBest = score > prevBest;
@@ -580,7 +737,7 @@ export default function App() {
       setRoute('results');
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [activeSession, progress, settings.soundEnabled]
+    [activeSession, progress, settings.soundEnabled, activeEvent]
   );
 
   const handleUpdateProfile = (displayName: string, avatarId: string) => {
@@ -643,8 +800,56 @@ export default function App() {
 
   const handleNavigate = (nextRoute: PageRoute) => {
     playClickSound(settings.soundEnabled);
+    if (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch/')) {
+      window.history.pushState({}, '', '/');
+    }
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleStartPrivateCall = useCallback(
+    async (otherUid: string, otherName: string, otherAvatar: string) => {
+      if (!user) {
+        showToast('Masuk dulu untuk memulai panggilan suara.');
+        return;
+      }
+      const pairRoomId = `private_${[user.uid, otherUid].sort().join('_').slice(0, 32)}`;
+      try {
+        await sendVoiceCallRequest({
+          callerName: progress.displayName,
+          callerAvatar: progress.avatarId,
+          calleeUid: otherUid,
+          calleeName: otherName,
+          roomId: pairRoomId,
+        });
+        setActiveCallRoom({ roomId: pairRoomId, peerName: otherName });
+        showToast(`Memanggil ${otherName}...`);
+      } catch {
+        showToast('Gagal memulai panggilan suara.');
+      }
+    },
+    [user, progress.displayName, progress.avatarId, showToast]
+  );
+
+  const handleAcceptIncomingCall = async (call: VoiceCallRequest) => {
+    await updateVoiceCallStatus(call.id, 'accepted').catch(() => {});
+    setIncomingCall(null);
+    setActiveCallRoom({ roomId: call.roomId, peerName: call.callerName });
+  };
+
+  const handleDeclineIncomingCall = async (call: VoiceCallRequest) => {
+    await updateVoiceCallStatus(call.id, 'declined').catch(() => {});
+    setIncomingCall(null);
+  };
+
+  const handleBlockIncomingCaller = async (call: VoiceCallRequest) => {
+    if (user) {
+      await blockUser(user.uid, call.callerUid, call.callerName).catch(() => {});
+      setBlockedIds((prev) => (prev.includes(call.callerUid) ? prev : [...prev, call.callerUid]));
+    }
+    await updateVoiceCallStatus(call.id, 'declined').catch(() => {});
+    setIncomingCall(null);
+    showToast(`${call.callerName} diblokir.`);
   };
 
   const handleReplay = () => {
@@ -695,6 +900,7 @@ export default function App() {
             totalQuestionCount={allQuestions.length}
             announcements={announcements}
             remoteSettings={remoteSettings}
+            activeEvent={activeEvent}
             onStartGame={(m, c, d) => startGame(m, c || 'semua', d || 'semua')}
             onNavigate={handleNavigate}
             onOpenTutorial={() => setTutorialOpen(true)}
@@ -760,6 +966,57 @@ export default function App() {
             onSignIn={handleSignIn}
             onAwardXp={handleAwardMultiplayerXp}
             onBackToModes={() => handleNavigate('modes')}
+            onOpenWatch={openWatch}
+          />
+        )}
+
+        {route === 'community' && (
+          <CommunityPage
+            user={user}
+            progress={progress}
+            adminRole={adminRole}
+            isOnline={isOnline}
+            onSignIn={handleSignIn}
+            onJoinRoomCode={(code) => {
+              setInviteRoomCode(code);
+              setMultiplayerMode('party');
+              handleNavigate('multiplayer');
+            }}
+            onViewProfile={(uid) => setProfileModalUid(uid)}
+            onOpenMessages={() => handleNavigate('messages')}
+          />
+        )}
+
+        {route === 'messages' && (
+          <MessagesPage
+            user={user}
+            progress={progress}
+            myExtendedProfile={extendedProfile}
+            initialTargetProfile={dmTargetProfile}
+            onSignIn={handleSignIn}
+            onStartVoiceCall={handleStartPrivateCall}
+            onViewProfile={(uid) => setProfileModalUid(uid)}
+            onProfileUpdated={setExtendedProfile}
+          />
+        )}
+
+        {route === 'tournaments' && (
+          <TournamentsPage
+            user={user}
+            progress={progress}
+            onSignIn={handleSignIn}
+            onJoinRoomCode={(code) => {
+              setInviteRoomCode(code);
+              setMultiplayerMode('duel');
+              handleNavigate('multiplayer');
+            }}
+          />
+        )}
+
+        {route === 'watch' && (
+          <WatchBroadcastPage
+            roomId={watchRoomId}
+            onExit={() => handleNavigate('home')}
           />
         )}
 
@@ -823,7 +1080,9 @@ export default function App() {
             progress={progress}
             user={user}
             isAdmin={isAdmin}
+            extendedProfile={extendedProfile}
             onUpdateProfile={handleUpdateProfile}
+            onExtendedProfileUpdated={setExtendedProfile}
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
             onNavigate={handleNavigate}
@@ -858,17 +1117,96 @@ export default function App() {
           <AdminDashboardPage
             user={user}
             isAdmin={isAdmin}
+            adminRole={adminRole}
+            displayName={progress.displayName}
             localQuestionCount={LOCAL_QUESTIONS.length}
             allQuestions={allQuestions}
             allCountries={allCountries}
             remoteSettings={remoteSettings}
             onSignIn={handleSignIn}
             onRefreshRemoteData={loadRemotePublicData}
+            onOpenWatch={openWatch}
           />
         )}
       </AppShell>
 
       <TutorialModal open={tutorialOpen} onClose={handleCloseTutorial} />
+
+      <PublicProfileModal
+        targetUid={profileModalUid}
+        myUid={user?.uid || ''}
+        isFriend={Boolean(profileModalUid && friendUids.includes(profileModalUid))}
+        isBlocked={Boolean(profileModalUid && blockedIds.includes(profileModalUid))}
+        onClose={() => setProfileModalUid(null)}
+        onAddFriend={async (target) => {
+          if (!user) {
+            showToast('Masuk dulu untuk menambah teman.');
+            return;
+          }
+          await sendFriendRequest(
+            { uid: user.uid, displayName: progress.displayName, avatarId: progress.avatarId },
+            {
+              uid: target.uid,
+              displayName: target.displayName,
+              avatarId: target.avatarId,
+              friendCode: target.friendCode || '000000',
+              level: target.level,
+              xp: target.xp,
+              bestScore: target.bestScore || 0,
+              gamesPlayed: target.gamesPlayed || 0,
+              totalCorrect: target.totalCorrect || 0,
+              bestCombo: target.bestCombo || 0,
+              dailyStreak: target.dailyStreak || 0,
+              unlockedAchievements: target.unlockedAchievements || [],
+            }
+          ).catch(() => {});
+          showToast(`Permintaan teman dikirim ke ${target.displayName}.`);
+        }}
+        onRemoveFriend={async (targetUid) => {
+          if (!user) return;
+          const sorted = [user.uid, targetUid].sort();
+          const docId = `${sorted[0].slice(0, 24)}_${sorted[1].slice(0, 24)}`;
+          await removeFriendship(docId).catch(() => {});
+          setFriendUids((prev) => prev.filter((id) => id !== targetUid));
+          showToast('Teman dihapus.');
+        }}
+        onOpenMessage={(target) => {
+          setDmTargetProfile(target);
+          setProfileModalUid(null);
+          handleNavigate('messages');
+        }}
+        onStartVoiceCall={(target) => {
+          setProfileModalUid(null);
+          handleStartPrivateCall(target.uid, target.displayName, target.avatarId);
+        }}
+        onBlockChanged={(uid, blocked) => {
+          setBlockedIds((prev) =>
+            blocked ? (prev.includes(uid) ? prev : [...prev, uid]) : prev.filter((x) => x !== uid)
+          );
+        }}
+      />
+
+      <IncomingCallModal
+        call={incomingCall}
+        onAccept={handleAcceptIncomingCall}
+        onDecline={handleDeclineIncomingCall}
+        onBlock={handleBlockIncomingCaller}
+      />
+
+      {activeCallRoom && user && (
+        <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] shadow-2xl rounded-3xl">
+          <VoicePanel
+            roomId={activeCallRoom.roomId}
+            scope="private"
+            myUid={user.uid}
+            displayName={progress.displayName}
+            avatarId={progress.avatarId}
+            title={`Telepon: ${activeCallRoom.peerName}`}
+            compact
+            onLeft={() => setActiveCallRoom(null)}
+          />
+        </div>
+      )}
 
       {toast && (
         <div

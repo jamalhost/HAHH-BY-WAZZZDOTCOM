@@ -35,7 +35,11 @@ export type PageRoute =
   | 'bookmarks'
   | 'help'
   | 'settings'
-  | 'admin';
+  | 'admin'
+  | 'community'
+  | 'messages'
+  | 'tournaments'
+  | 'watch';
 
 export type WorldContinent =
   | 'Asia'

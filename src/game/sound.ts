@@ -105,4 +105,3 @@ export function setBackgroundMusic(enabled: boolean) {
   playChord();
   musicTimer = window.setInterval(playChord, 2400);
 }
-

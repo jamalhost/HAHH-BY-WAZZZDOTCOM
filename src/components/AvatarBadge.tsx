@@ -3,7 +3,10 @@ import { AVATAR_OPTIONS } from '../game/engine';
 
 interface AvatarBadgeProps {
   avatarId: string;
+  photoUrl?: string | null;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  online?: boolean;
+  speaking?: boolean;
   className?: string;
 }
 
@@ -16,17 +19,39 @@ const SIZE_CLASSES: Record<NonNullable<AvatarBadgeProps['size']>, string> = {
 
 export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
   avatarId,
+  photoUrl,
   size = 'md',
+  online,
+  speaking,
   className = '',
 }) => {
   const avatar = AVATAR_OPTIONS.find((a) => a.id === avatarId) || AVATAR_OPTIONS[0];
+  const safePhoto =
+    photoUrl && /^data:image\/(webp|jpeg|png);base64,/i.test(photoUrl) ? photoUrl : null;
+
   return (
-    <div
-      style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-      aria-label={avatar.label}
-      className={`inline-flex items-center justify-center shrink-0 select-none border-slate-900 dark:border-slate-950 font-display font-bold ${SIZE_CLASSES[size]} ${className}`}
-    >
-      <span aria-hidden="true">{avatar.glyph}</span>
+    <div className={`relative inline-flex shrink-0 ${className}`}>
+      <div
+        style={safePhoto ? undefined : { backgroundColor: avatar.bg, color: avatar.fg }}
+        aria-label={avatar.label}
+        className={`inline-flex items-center justify-center shrink-0 select-none overflow-hidden border-slate-900 dark:border-slate-950 font-display font-bold ${SIZE_CLASSES[size]} ${
+          speaking ? 'ring-4 ring-emerald-400 ring-offset-2 ring-offset-white dark:ring-offset-slate-900' : ''
+        }`}
+      >
+        {safePhoto ? (
+          <img src={safePhoto} alt={avatar.label} className="w-full h-full object-cover" />
+        ) : (
+          <span aria-hidden="true">{avatar.glyph}</span>
+        )}
+      </div>
+      {typeof online === 'boolean' && (
+        <span
+          aria-label={online ? 'Online' : 'Offline'}
+          className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 ${
+            online ? 'bg-emerald-500' : 'bg-slate-400'
+          }`}
+        />
+      )}
     </div>
   );
 };

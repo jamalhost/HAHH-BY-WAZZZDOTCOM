@@ -9,16 +9,32 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Award, Bookmark, Calendar, Check, Copy, LogIn, LogOut, Save, Shield, TrendingUp } from 'lucide-react';
+import { Award, Bookmark, Calendar, Check, Copy, Globe, Lock, LogIn, LogOut, MessageCircle, Save, Shield, Trash2, TrendingUp, Trophy, Users } from 'lucide-react';
 import { PageRoute, PlayerProgress, SoloPlayMode } from '../types';
+import {
+  ExtendedUserProfile,
+  MessagePrivacy,
+  ProfilePrivacy,
+  SocialLinks,
+} from '../types/social';
 import { ACHIEVEMENTS, AVATAR_OPTIONS, computeLevelFromXp } from '../game/engine';
+import { validateBio, validateExternalUrl, validateUsername } from '../game/socialValidation';
+import {
+  createDefaultExtendedProfile,
+  deleteMyAccountRecords,
+  fetchProfilePhoto,
+  upsertExtendedProfile,
+} from '../lib/socialService';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 
 interface ProfilePageProps {
   progress: PlayerProgress;
   user: FirebaseUser | null;
   isAdmin: boolean;
+  extendedProfile?: ExtendedUserProfile | null;
   onUpdateProfile: (displayName: string, avatarId: string) => void;
+  onExtendedProfileUpdated?: (next: ExtendedUserProfile) => void;
   onSignIn: () => void;
   onSignOut: () => void;
   onNavigate: (route: PageRoute) => void;
@@ -39,15 +55,43 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   progress,
   user,
   isAdmin,
+  extendedProfile,
   onUpdateProfile,
+  onExtendedProfileUpdated,
   onSignIn,
   onSignOut,
   onNavigate,
 }) => {
   const [nameInput, setNameInput] = useState(progress.displayName);
   const [avatarInput, setAvatarInput] = useState(progress.avatarId);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [usernameInput, setUsernameInput] = useState(extendedProfile?.username || '');
+  const [bioInput, setBioInput] = useState(extendedProfile?.bio || '');
+  const [socialInput, setSocialInput] = useState<SocialLinks>(extendedProfile?.socialLinks || {});
+  const [profilePrivacy, setProfilePrivacy] = useState<ProfilePrivacy>(extendedProfile?.profilePrivacy || 'public');
+  const [messagePrivacy, setMessagePrivacy] = useState<MessagePrivacy>(extendedProfile?.messagePrivacy || 'everyone');
+  const [allowCalls, setAllowCalls] = useState<boolean>(extendedProfile?.allowIncomingCalls ?? true);
+  const [friendsOnlyVoice, setFriendsOnlyVoice] = useState<boolean>(extendedProfile?.friendsOnlyVoice ?? false);
+  const [socialNotice, setSocialNotice] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [confirmDeleteAcct, setConfirmDeleteAcct] = useState(false);
+
+  React.useEffect(() => {
+    if (!user) return;
+    fetchProfilePhoto(user.uid).then(setPhotoUrl);
+  }, [user]);
+
+  React.useEffect(() => {
+    if (!extendedProfile) return;
+    setUsernameInput(extendedProfile.username);
+    setBioInput(extendedProfile.bio);
+    setSocialInput(extendedProfile.socialLinks || {});
+    setProfilePrivacy(extendedProfile.profilePrivacy);
+    setMessagePrivacy(extendedProfile.messagePrivacy);
+    setAllowCalls(extendedProfile.allowIncomingCalls);
+    setFriendsOnlyVoice(extendedProfile.friendsOnlyVoice);
+  }, [extendedProfile]);
 
   const levelInfo = computeLevelFromXp(progress.xp);
   const accuracy =
@@ -90,7 +134,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
-            <AvatarBadge avatarId={progress.avatarId} size="xl" />
+            <AvatarBadge avatarId={progress.avatarId} photoUrl={photoUrl} size="xl" online={Boolean(user)} />
             <div>
               <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                 {user ? 'Akun Google Terhubung' : 'Mode Tamu (Lokal)'}
@@ -125,6 +169,30 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               <Bookmark className="w-4 h-4" />
               Favorit ({progress.bookmarkedIds.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('friends')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              <Users className="w-4 h-4" />
+              Teman
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('messages')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-[#60A5FA] text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Pesan
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('tournaments')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-[#A855F7] text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              <Trophy className="w-4 h-4" />
+              Turnamen
             </button>
             {isAdmin && (
               <button
@@ -322,6 +390,208 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
         </form>
       </section>
+
+      {/* Public Profile, Photo Crop, Bio, Social Links & Privacy */}
+      {user && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 space-y-5 hah-card-shadow-soft">
+          <div>
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white flex items-center gap-2">
+              <Globe className="w-5 h-5 text-[#2563EB]" /> Profil Publik, Bio & Privasi
+            </h2>
+            <p className="text-xs text-slate-500">
+              Atur foto, username, bio (maks. 160 karakter), media sosial, dan siapa yang bisa melihat atau menghubungimu.
+            </p>
+          </div>
+
+          <ProfilePhotoEditor
+            uid={user.uid}
+            currentPhotoUrl={photoUrl}
+            onUpdated={(url) => {
+              setPhotoUrl(url);
+              if (extendedProfile) {
+                onExtendedProfileUpdated?.({ ...extendedProfile, hasCustomPhoto: Boolean(url) });
+              }
+            }}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <label className="block space-y-1 font-semibold">
+              <span className="text-slate-700 dark:text-slate-300">Username (@)</span>
+              <input
+                type="text"
+                value={usernameInput}
+                maxLength={20}
+                onChange={(e) => setUsernameInput(e.target.value)}
+                placeholder="budi_kuis"
+                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3 py-2"
+              />
+            </label>
+            <label className="block space-y-1 font-semibold">
+              <span className="text-slate-700 dark:text-slate-300">Bio ({bioInput.length}/160)</span>
+              <input
+                type="text"
+                value={bioInput}
+                maxLength={160}
+                onChange={(e) => setBioInput(e.target.value)}
+                placeholder="Ceritain sedikit tentang dirimu…"
+                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3 py-2"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+            {(['instagram', 'tiktok', 'youtube', 'discord', 'website'] as Array<keyof SocialLinks>).map((platform) => (
+              <label key={platform} className="block space-y-1 font-semibold">
+                <span className="capitalize text-slate-600 dark:text-slate-400">{platform}</span>
+                <input
+                  type="text"
+                  value={socialInput[platform] || ''}
+                  onChange={(e) => setSocialInput((prev) => ({ ...prev, [platform]: e.target.value }))}
+                  placeholder={platform === 'discord' ? 'username#0000' : `@username atau https://…`}
+                  className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2"
+                />
+              </label>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+            <label className="block space-y-1 font-semibold">
+              <span className="flex items-center gap-1 text-slate-700 dark:text-slate-300">
+                <Lock className="w-3.5 h-3.5" /> Visibilitas Profil
+              </span>
+              <select
+                value={profilePrivacy}
+                onChange={(e) => setProfilePrivacy(e.target.value as ProfilePrivacy)}
+                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3 py-2 font-bold"
+              >
+                <option value="public">Public (Semua Pemain)</option>
+                <option value="friends">Friends Only</option>
+                <option value="private">Private</option>
+              </select>
+            </label>
+            <label className="block space-y-1 font-semibold">
+              <span className="text-slate-700 dark:text-slate-300">Siapa yang boleh mengirim pesan</span>
+              <select
+                value={messagePrivacy}
+                onChange={(e) => setMessagePrivacy(e.target.value as MessagePrivacy)}
+                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3 py-2 font-bold"
+              >
+                <option value="everyone">Everyone</option>
+                <option value="friends">Friends Only</option>
+                <option value="nobody">Nobody</option>
+              </select>
+            </label>
+            <label className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2.5 cursor-pointer font-semibold">
+              <span>Izinkan panggilan suara masuk</span>
+              <input type="checkbox" checked={allowCalls} onChange={(e) => setAllowCalls(e.target.checked)} className="w-4 h-4 accent-[#2563EB]" />
+            </label>
+            <label className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2.5 cursor-pointer font-semibold">
+              <span>Voice chat hanya dengan teman</span>
+              <input type="checkbox" checked={friendsOnlyVoice} onChange={(e) => setFriendsOnlyVoice(e.target.checked)} className="w-4 h-4 accent-[#2563EB]" />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={async () => {
+                const uCheck = validateUsername(usernameInput || progress.displayName);
+                if (!uCheck.valid) {
+                  setSocialNotice(uCheck.error || 'Username tidak valid.');
+                  return;
+                }
+                const bCheck = validateBio(bioInput);
+                if (!bCheck.valid) {
+                  setSocialNotice(bCheck.error || 'Bio tidak valid.');
+                  return;
+                }
+                const cleanSocial: SocialLinks = {};
+                for (const key of ['instagram', 'tiktok', 'youtube', 'discord', 'website'] as Array<keyof SocialLinks>) {
+                  const res = validateExternalUrl(socialInput[key] || '', key);
+                  if (!res.valid) {
+                    setSocialNotice(`Tautan ${key}: ${res.error}`);
+                    return;
+                  }
+                  if (res.url) cleanSocial[key] = res.url;
+                }
+                const base =
+                  extendedProfile ||
+                  createDefaultExtendedProfile(user.uid, progress.displayName, progress.avatarId, progress.friendCode);
+                const next: ExtendedUserProfile = {
+                  ...base,
+                  displayName: nameInput.trim() || progress.displayName,
+                  avatarId: avatarInput,
+                  username: uCheck.cleaned,
+                  bio: bCheck.cleaned,
+                  hasCustomPhoto: Boolean(photoUrl),
+                  socialLinks: cleanSocial,
+                  profilePrivacy,
+                  messagePrivacy,
+                  allowIncomingCalls: allowCalls,
+                  friendsOnlyVoice,
+                  xp: progress.xp,
+                  level: levelInfo.level,
+                  gamesPlayed: progress.gamesPlayed,
+                  totalCorrect: progress.totalCorrect,
+                  totalAnswered: progress.totalAnswered,
+                  bestScore: progress.bestScore,
+                  bestCombo: progress.bestCombo,
+                  dailyStreak: progress.dailyStreak,
+                  unlockedAchievements: progress.unlockedAchievements,
+                };
+                try {
+                  await upsertExtendedProfile(next, !extendedProfile);
+                  onExtendedProfileUpdated?.(next);
+                  setSocialNotice('Profil publik & pengaturan privasi tersimpan!');
+                } catch {
+                  setSocialNotice('Gagal menyimpan ke server. Periksa koneksimu.');
+                }
+              }}
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#2563EB] text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
+            >
+              <Save className="w-4 h-4" /> Simpan Profil Publik & Privasi
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteAcct(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:underline cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Hapus Data Akun
+            </button>
+          </div>
+
+          {socialNotice && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{socialNotice}</p>}
+
+          {confirmDeleteAcct && (
+            <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 p-4 space-y-2">
+              <p className="text-xs font-bold text-rose-800 dark:text-rose-200">
+                Yakin ingin menghapus seluruh data profil, foto, dan preferensi akunmu dari server?
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteMyAccountRecords(user.uid);
+                    setConfirmDeleteAcct(false);
+                    onSignOut();
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  Ya, Hapus Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteAcct(false)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Achievements */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">

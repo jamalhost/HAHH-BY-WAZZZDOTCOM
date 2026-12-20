@@ -11,10 +11,12 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  MessageCircle,
   Play,
   Share2,
   Swords,
   Trophy,
+  Tv,
   Users,
   Volume2,
   VolumeX,
@@ -60,6 +62,11 @@ import {
   togglePlayerReady,
 } from '../lib/multiplayerService';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { RoomChatDrawer } from '../components/RoomChatDrawer';
+import { BroadcastControlsModal } from '../components/BroadcastControlsModal';
+import { fetchWordFilters } from '../lib/chatService';
+import { publishBroadcastSession } from '../lib/broadcastService';
+import { BroadcastSession, WordFilterEntry } from '../types/social';
 
 interface MultiplayerPageProps {
   user: FirebaseUser | null;
@@ -73,6 +80,7 @@ interface MultiplayerPageProps {
   onSignIn: () => void;
   onAwardXp: (xp: number, bestScoreCandidate: number, correctCount: number, maxCombo: number) => void;
   onBackToModes: () => void;
+  onOpenWatch?: (roomId: string) => void;
 }
 
 const CATEGORIES: Array<{ id: CategoryId | 'semua'; label: string }> = [
@@ -102,6 +110,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   onSignIn,
   onAwardXp,
   onBackToModes,
+  onOpenWatch,
 }) => {
   const [tab, setTab] = useState<MultiplayerMode>(initialMode);
   const [partyCategory, setPartyCategory] = useState<CategoryId | 'semua'>('semua');
@@ -129,6 +138,11 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const [remainingTime, setRemainingTime] = useState<number>(15);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatEnabled, setChatEnabled] = useState(true);
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
+  const [broadcastLive, setBroadcastLive] = useState(false);
+  const [wordFilters, setWordFilters] = useState<WordFilterEntry[]>([]);
 
   const localRoundStartMsRef = useRef<number>(Date.now());
   const xpAwardedRoomsRef = useRef<Set<string>>(new Set());
@@ -193,6 +207,62 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
     room && room.status === 'playing' ? roomQuestions[room.currentIndex] || null : null;
 
   const isAnswered = room ? answeredRound === room.currentIndex : false;
+
+  useEffect(() => {
+    if (!activeRoomCode || !user) return;
+    fetchWordFilters().then(setWordFilters).catch(() => {});
+  }, [activeRoomCode, user]);
+
+  const broadcastSessionPayload = useMemo<BroadcastSession | null>(() => {
+    if (!room) return null;
+    const winnerName =
+      room.status === 'finished' && rankedPlayers[0] ? rankedPlayers[0].displayName : '';
+    return {
+      roomId: room.code,
+      title: room.mode === 'duel' ? `Duel HAH?! #${room.code}` : `Room Party HAH?! #${room.code}`,
+      hostUid: room.hostUid,
+      hostName: players.find((p) => p.uid === room.hostUid)?.displayName || progress.displayName,
+      mode: room.mode === 'duel' ? 'duel' : 'party',
+      isPublic: true,
+      active: broadcastLive || room.status !== 'finished',
+      status: room.status,
+      showQuestion: true,
+      showAnswers: true,
+      showChat: true,
+      showLeaderboard: true,
+      currentIndex: room.currentIndex,
+      totalQuestions: room.questionCount,
+      timeRemainingSec: Math.max(0, Math.ceil(remainingTime)),
+      currentQuestionText: currentQuestion?.question || '',
+      currentOptions: currentQuestion?.options || [],
+      currentCorrectIndex: currentQuestion?.correctIndex,
+      currentFlagIso: currentQuestion?.flagIso,
+      winnerName,
+      players: rankedPlayers.map((p) => ({
+        uid: p.uid,
+        displayName: p.displayName,
+        avatarId: p.avatarId,
+        score: p.score,
+        correctCount: p.correctCount,
+        combo: p.combo,
+        answeredCurrent: p.lastAnsweredIndex >= room.currentIndex,
+      })),
+      viewerCount: 0,
+      updatedAtMs: Date.now(),
+    };
+  }, [room, rankedPlayers, players, progress.displayName, broadcastLive, remainingTime, currentQuestion]);
+
+  useEffect(() => {
+    if (!isHost || !broadcastLive || !broadcastSessionPayload) return;
+    publishBroadcastSession(broadcastSessionPayload).catch(() => {});
+  }, [
+    isHost,
+    broadcastLive,
+    room?.status,
+    room?.currentIndex,
+    players.length,
+    rankedPlayers.map((p) => `${p.uid}:${p.score}:${p.lastAnsweredIndex}`).join(','),
+  ]);
 
   // Reset local round state whenever room.currentIndex advances
   useEffect(() => {
@@ -847,6 +917,38 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
               {copiedType === 'link' ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
               {copiedType === 'link' ? 'Link Disalin!' : 'Salin Link Undang'}
             </button>
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#A855F7] hover:bg-purple-600 px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Chat & Voice
+            </button>
+            {isHost ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setBroadcastLive(true);
+                  setBroadcastOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] text-[#111827] px-4 py-2.5 text-xs font-extrabold cursor-pointer"
+              >
+                <Tv className="w-3.5 h-3.5" />
+                TV Mode
+              </button>
+            ) : (
+              onOpenWatch && (
+                <button
+                  type="button"
+                  onClick={() => onOpenWatch(room.code)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Tv className="w-3.5 h-3.5" />
+                  Tonton TV
+                </button>
+              )
+            )}
           </div>
         </div>
 
@@ -927,6 +1029,27 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
             )}
           </div>
         </div>
+
+        <RoomChatDrawer
+          open={chatOpen}
+          onClose={() => setChatOpen(false)}
+          roomCode={room.code}
+          myUid={myUid}
+          myName={progress.displayName}
+          myAvatar={progress.avatarId}
+          isHost={isHost}
+          chatEnabled={chatEnabled}
+          wordFilters={wordFilters}
+          onToggleChatEnabled={setChatEnabled}
+        />
+        {broadcastSessionPayload && (
+          <BroadcastControlsModal
+            open={broadcastOpen}
+            onClose={() => setBroadcastOpen(false)}
+            session={broadcastSessionPayload}
+            onOpenWatchView={(id) => onOpenWatch?.(id)}
+          />
+        )}
       </div>
     );
   }
@@ -955,6 +1078,27 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
             <span className="rounded-xl bg-slate-900 text-[#FACC15] px-3 py-1.5 text-xs font-display font-extrabold">
               {me?.score ?? 0} poin
             </span>
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              aria-label="Buka chat dan voice room"
+              className="w-9 h-9 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4 text-[#A855F7]" />
+            </button>
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBroadcastLive(true);
+                  setBroadcastOpen(true);
+                }}
+                aria-label="Kontrol TV Mode"
+                className="w-9 h-9 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-[#FACC15] text-[#111827] flex items-center justify-center cursor-pointer"
+              >
+                <Tv className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleSound}
@@ -1140,6 +1284,27 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
               )}
             </div>
           </section>
+        )}
+
+        <RoomChatDrawer
+          open={chatOpen}
+          onClose={() => setChatOpen(false)}
+          roomCode={room.code}
+          myUid={myUid}
+          myName={progress.displayName}
+          myAvatar={progress.avatarId}
+          isHost={isHost}
+          chatEnabled={chatEnabled}
+          wordFilters={wordFilters}
+          onToggleChatEnabled={setChatEnabled}
+        />
+        {broadcastSessionPayload && (
+          <BroadcastControlsModal
+            open={broadcastOpen}
+            onClose={() => setBroadcastOpen(false)}
+            session={broadcastSessionPayload}
+            onOpenWatchView={(id) => onOpenWatch?.(id)}
+          />
         )}
       </div>
     );

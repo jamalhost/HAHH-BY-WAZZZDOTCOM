@@ -47,6 +47,9 @@ import {
   WorldContinent,
   WorldCountry,
 } from '../types';
+import { AdminRole } from '../types/social';
+import { AdminSocialExtensions, SocialAdminTab } from '../components/AdminSocialExtensions';
+import { MessageSquare, Mic, Flame, Tv } from 'lucide-react';
 import { WORLD_CONTINENTS } from '../data/worldCountries';
 import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
 import {
@@ -83,12 +86,15 @@ import { FlagIcon } from '../components/FlagIcon';
 interface AdminDashboardPageProps {
   user: FirebaseUser | null;
   isAdmin: boolean;
+  adminRole?: AdminRole;
+  displayName?: string;
   localQuestionCount: number;
   allQuestions: Question[];
   allCountries: WorldCountry[];
   remoteSettings: RemoteAppSettings | null;
   onSignIn: () => void;
   onRefreshRemoteData: () => void;
+  onOpenWatch?: (roomId: string) => void;
 }
 
 type AdminTab =
@@ -103,7 +109,8 @@ type AdminTab =
   | 'announcements'
   | 'achievements'
   | 'logs'
-  | 'backup';
+  | 'backup'
+  | SocialAdminTab;
 
 const EMPTY_FORM: Question = {
   id: '',
@@ -132,12 +139,15 @@ const EMPTY_COUNTRY: WorldCountry = {
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   user,
   isAdmin,
+  adminRole = 'super_admin',
+  displayName = 'Admin',
   localQuestionCount,
   allQuestions,
   allCountries,
   remoteSettings,
   onSignIn,
   onRefreshRemoteData,
+  onOpenWatch,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(false);
@@ -522,6 +532,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     Icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'overview', label: 'Ringkasan', Icon: BarChart3 },
+    { id: 'events', label: 'Admin Abuse', Icon: Flame },
+    { id: 'tournaments', label: 'Turnamen', Icon: Trophy },
+    { id: 'broadcast', label: 'TV Broadcast', Icon: Tv },
+    { id: 'social', label: 'Sosial', Icon: Users },
+    { id: 'chat', label: 'Chat & Filter', Icon: MessageSquare },
+    { id: 'voice', label: 'Voice', Icon: Mic },
     { id: 'questions', label: 'Soal', Icon: Edit3 },
     { id: 'categories', label: 'Kategori', Icon: FolderKanban },
     { id: 'world', label: 'Negara', Icon: Globe },
@@ -1216,6 +1232,21 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </button>
           </section>
         </div>
+      )}
+
+      {(tab === 'social' ||
+        tab === 'chat' ||
+        tab === 'voice' ||
+        tab === 'events' ||
+        tab === 'tournaments' ||
+        tab === 'broadcast') && (
+        <AdminSocialExtensions
+          tab={tab}
+          actorUid={user.uid}
+          actorName={displayName}
+          adminRole={adminRole}
+          onOpenWatch={(roomId) => onOpenWatch?.(roomId)}
+        />
       )}
 
       {/* Preview Question Modal */}

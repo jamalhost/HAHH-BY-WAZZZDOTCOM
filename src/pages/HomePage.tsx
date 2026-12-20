@@ -23,12 +23,15 @@ import {
   SoloPlayMode,
 } from '../types';
 import { computeLevelFromXp, getTodayKey } from '../game/engine';
+import { AdminAbuseEvent } from '../types/social';
+import { AdminEventBanner } from '../components/AdminEventBanner';
 
 interface HomePageProps {
   progress: PlayerProgress;
   totalQuestionCount: number;
   announcements: AnnouncementItem[];
   remoteSettings?: RemoteAppSettings | null;
+  activeEvent?: AdminAbuseEvent | null;
   onStartGame: (
     mode: SoloPlayMode,
     category?: CategoryId | 'semua',
@@ -49,6 +52,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   totalQuestionCount,
   announcements,
   remoteSettings,
+  activeEvent,
   onStartGame,
   onNavigate,
   onOpenTutorial,
@@ -66,6 +70,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="space-y-8 md:space-y-10">
+      <AdminEventBanner event={activeEvent || null} onPlayNow={() => onStartGame('mix')} />
+
       {/* Optional Friend Challenge Banner */}
       {typeof challengeBannerScore === 'number' && challengeBannerScore > 0 && (
         <div className="rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hah-card-shadow-dark">

@@ -2,12 +2,12 @@ import React from 'react';
 import {
   Gamepad2,
   Home,
+  MessageCircle,
   Moon,
   Settings,
   Sun,
   Trophy,
   User,
-  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -28,15 +28,16 @@ const DESKTOP_NAV: Array<{ id: PageRoute; label: string }> = [
   { id: 'home', label: 'Beranda' },
   { id: 'modes', label: 'Mode' },
   { id: 'world', label: 'Dunia' },
+  { id: 'community', label: 'Komunitas' },
+  { id: 'tournaments', label: 'Turnamen' },
   { id: 'leaderboard', label: 'Peringkat' },
-  { id: 'friends', label: 'Teman' },
 ];
 
 const MOBILE_TABS: Array<{ id: PageRoute; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: 'Beranda', Icon: Home },
   { id: 'modes', label: 'Mode', Icon: Gamepad2 },
   { id: 'leaderboard', label: 'Rank', Icon: Trophy },
-  { id: 'friends', label: 'Teman', Icon: Users },
+  { id: 'community', label: 'Komunitas', Icon: MessageCircle },
   { id: 'profile', label: 'Profil', Icon: User },
 ];
 
@@ -49,7 +50,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onToggleSound,
   children,
 }) => {
-  const isPlaying = route === 'play';
+  const isPlaying = route === 'play' || route === 'watch';
 
   if (isPlaying) {
     return (
@@ -82,7 +83,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               const active =
                 route === item.id ||
                 (item.id === 'modes' &&
-                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks'));
+                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks')) ||
+                (item.id === 'community' && (route === 'messages' || route === 'friends'));
               return (
                 <button
                   key={item.id}
@@ -153,6 +155,20 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="flex items-center gap-5">
             <button
               type="button"
+              onClick={() => onNavigate('messages')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Pesan Pribadi
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('friends')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Teman
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('bookmarks')}
               className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
@@ -203,7 +219,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                 (route === 'results' ||
                   route === 'multiplayer' ||
                   route === 'world' ||
-                  route === 'bookmarks'));
+                  route === 'bookmarks')) ||
+              (id === 'community' &&
+                (route === 'messages' || route === 'friends' || route === 'tournaments'));
             return (
               <button
                 key={id}

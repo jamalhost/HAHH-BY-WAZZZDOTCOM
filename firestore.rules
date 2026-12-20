@@ -35,11 +35,33 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // RBAC backed strictly by verified email or server-managed /admins/{uid} doc
+    function hasAdminDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminRole() {
+      return isVerifiedUser() && request.auth.token.email == 'fawwaaz946@gmail.com'
+        ? 'super_admin'
+        : (hasAdminDoc()
+            ? get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'super_admin')
+            : 'user');
+    }
+
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'fawwaaz946@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return adminRole() in ['super_admin', 'event_admin', 'moderator'];
+    }
+
+    function isSuperAdmin() {
+      return adminRole() == 'super_admin';
+    }
+
+    function isEventAdmin() {
+      return adminRole() in ['super_admin', 'event_admin'];
+    }
+
+    function isModerator() {
+      return adminRole() in ['super_admin', 'moderator'];
     }
 
     function isValidCategory(cat) {
@@ -66,7 +88,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'email', 'soundEnabled', 'theme', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'email', 'soundEnabled', 'theme', 'createdAt', 'updatedAt'])
         && data.uid == userId
-        && data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.email is string && data.email.size() <= 120
         && data.soundEnabled is bool
         && data.theme in ['light', 'dark']
@@ -78,7 +100,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'displayName', 'avatarId', 'xp', 'level', 'bestScore', 'gamesPlayed', 'totalCorrect', 'bestCombo', 'dailyStreak', 'unlockedAchievements', 'friendCode', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'avatarId', 'xp', 'level', 'bestScore', 'gamesPlayed', 'totalCorrect', 'bestCombo', 'dailyStreak', 'unlockedAchievements', 'friendCode', 'updatedAt'])
         && data.uid == userId
-        && data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
         && data.avatarId is string && data.avatarId.size() >= 1 && data.avatarId.size() <= 24
         && data.xp is int && data.xp >= 0 && data.xp <= 1000000
@@ -102,7 +124,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'displayName', 'avatarId', 'mode', 'score', 'correctCount', 'totalQuestions', 'maxCombo', 'durationSec', 'createdAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'avatarId', 'mode', 'score', 'correctCount', 'totalQuestions', 'maxCombo', 'durationSec', 'dailyKey', 'createdAt'])
         && data.uid == request.auth.uid
-        && data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
         && data.avatarId is string && data.avatarId.size() >= 1 && data.avatarId.size() <= 24
         && isValidMode(data.mode)
@@ -131,7 +153,7 @@ service cloud.firestore {
         && data.timeLimit is int && data.timeLimit >= 5 && data.timeLimit <= 30
         && data.isTrap is bool
         && data.active is bool
-        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -157,7 +179,7 @@ service cloud.firestore {
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 400
         && data.type in ['info', 'event', 'warning']
         && data.active is bool
-        && data.createdBy is string && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -169,7 +191,7 @@ service cloud.firestore {
         && data.questionPreview is string && data.questionPreview.size() <= 180
         && data.reason in ['jawaban_salah', 'typo', 'kurang_jelas', 'lainnya']
         && data.details is string && data.details.size() <= 400
-        && data.reporterUid is string && data.reporterUid.size() <= 128 && data.reporterUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.reporterUid)
         && data.status in ['open', 'resolved', 'dismissed']
         && data.moderatorNote is string && data.moderatorNote.size() <= 240
         && data.createdAt is timestamp
@@ -179,8 +201,8 @@ service cloud.firestore {
     function isValidFriendship(data) {
       return data.keys().hasAll(['requesterUid', 'recipientUid', 'participantUids', 'requesterName', 'recipientName', 'requesterAvatar', 'recipientAvatar', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['requesterUid', 'recipientUid', 'participantUids', 'requesterName', 'recipientName', 'requesterAvatar', 'recipientAvatar', 'status', 'createdAt', 'updatedAt'])
-        && data.requesterUid is string && data.requesterUid.size() <= 128 && data.requesterUid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.recipientUid is string && data.recipientUid.size() <= 128 && data.recipientUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.requesterUid)
+        && isValidId(data.recipientUid)
         && data.requesterUid != data.recipientUid
         && data.participantUids is list && data.participantUids.size() == 2
         && data.requesterUid in data.participantUids
@@ -200,7 +222,7 @@ service cloud.firestore {
         && data.code == roomCode
         && isValidRoomCode(data.code)
         && data.mode in ['duel', 'party']
-        && data.hostUid is string && data.hostUid.size() <= 128 && data.hostUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.hostUid)
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 32
         && isValidCategoryFilter(data.category)
         && isValidDifficultyFilter(data.difficulty)
@@ -222,7 +244,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'displayName', 'avatarId', 'score', 'correctCount', 'combo', 'maxCombo', 'lastAnsweredIndex', 'lastAnswerCorrect', 'ready', 'joinedAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'avatarId', 'score', 'correctCount', 'combo', 'maxCombo', 'lastAnsweredIndex', 'lastAnswerCorrect', 'ready', 'joinedAt', 'updatedAt'])
         && data.uid == playerId
-        && data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
         && data.avatarId is string && data.avatarId.size() >= 1 && data.avatarId.size() <= 24
         && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 12
@@ -288,8 +310,8 @@ service cloud.firestore {
 
     // 2. Private User PII Collection
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
       allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
         && isValidPrivateUser(incoming(), userId)
         && incoming().createdAt == request.time
@@ -302,9 +324,9 @@ service cloud.firestore {
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['soundEnabled', 'theme', 'updatedAt']))
-          || (isAdmin() && incoming().updatedAt == request.time)
+          || (isSuperAdmin() && incoming().updatedAt == request.time)
         );
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
     }
 
     // 3. Public Non-PII Player Profiles (for Leaderboard & Friend Codes)
@@ -321,68 +343,66 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarId', 'xp', 'level', 'bestScore', 'gamesPlayed', 'totalCorrect', 'bestCombo', 'dailyStreak', 'unlockedAchievements', 'friendCode', 'updatedAt']))
-          || (isAdmin() && incoming().updatedAt == request.time)
+          || (isSuperAdmin() && incoming().updatedAt == request.time)
         );
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
     }
 
-    // 4. Leaderboard Entries (Immutable after creation)
+    // 4. Leaderboard Entries
     match /leaderboardEntries/{entryId} {
       allow get: if isValidId(entryId);
       allow list: if resource.data.mode in ['solo', 'daily', 'survival', 'trap'];
-      allow create: if isValidId(entryId) && isVerifiedUser()
-        && isValidLeaderboardEntry(incoming());
+      allow create: if isValidId(entryId) && isVerifiedUser() && isValidLeaderboardEntry(incoming());
       allow update: if false;
-      allow delete: if isValidId(entryId) && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow delete: if isValidId(entryId) && (isSuperAdmin() || isModerator() || (isVerifiedUser() && existing().uid == request.auth.uid));
     }
 
-    // 5. Quiz Questions (Public read for active; Admin CRUD)
+    // 5. Quiz Questions
     match /questions/{questionId} {
       allow get: if isValidId(questionId) && (resource.data.active == true || isAdmin());
       allow list: if resource.data.active == true || isAdmin();
-      allow create: if isValidId(questionId) && isAdmin()
+      allow create: if isValidId(questionId) && isSuperAdmin()
         && isValidQuestion(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(questionId) && isAdmin()
+      allow update: if isValidId(questionId) && isSuperAdmin()
         && isValidQuestion(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['question', 'options', 'correctIndex', 'explanation', 'category', 'difficulty', 'timeLimit', 'isTrap', 'active', 'updatedAt']);
-      allow delete: if isValidId(questionId) && isAdmin();
+      allow delete: if isValidId(questionId) && isSuperAdmin();
     }
 
     // 6. Daily HAH?! Challenge Configuration
     match /dailyChallenges/{dateKey} {
       allow get: if isValidId(dateKey);
       allow list: if resource.data.bonusXp >= 0;
-      allow create, update: if isValidId(dateKey) && isAdmin()
-        && isValidDailyChallenge(incoming(), dateKey);
-      allow delete: if isValidId(dateKey) && isAdmin();
+      allow create, update, delete: if isValidId(dateKey) && isEventAdmin()
+        && (request.method == 'delete' || isValidDailyChallenge(incoming(), dateKey));
     }
 
     // 7. Announcements
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId) && (resource.data.active == true || isAdmin());
       allow list: if resource.data.active == true || isAdmin();
-      allow create: if isValidId(announcementId) && isAdmin()
+      allow create: if isValidId(announcementId) && isEventAdmin()
         && isValidAnnouncement(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(announcementId) && isAdmin()
+      allow update: if isValidId(announcementId) && isEventAdmin()
         && isValidAnnouncement(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'type', 'active', 'updatedAt']);
-      allow delete: if isValidId(announcementId) && isAdmin();
+      allow delete: if isValidId(announcementId) && isEventAdmin();
     }
 
     // 8. Question Error Reports
     match /reports/{reportId} {
-      allow get: if isValidId(reportId) && (isAdmin() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid);
+      allow get: if isValidId(reportId) && (isModerator() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid));
+      allow list: if isModerator() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid);
       allow create: if isValidId(reportId) && isVerifiedUser()
         && isValidReport(incoming())
         && incoming().reporterUid == request.auth.uid
@@ -390,13 +410,13 @@ service cloud.firestore {
         && incoming().moderatorNote == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(reportId) && isAdmin()
+      allow update: if isValidId(reportId) && isModerator()
         && isValidReport(incoming())
         && incoming().reporterUid == existing().reporterUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'moderatorNote', 'updatedAt']);
-      allow delete: if isValidId(reportId) && isAdmin();
+      allow delete: if isValidId(reportId) && isSuperAdmin();
     }
 
     // 9. Friendships
@@ -420,12 +440,12 @@ service cloud.firestore {
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
-          || (isAdmin() && incoming().updatedAt == request.time)
+          || (isSuperAdmin() && incoming().updatedAt == request.time)
         );
-      allow delete: if isValidId(friendshipId) && (isAdmin() || (isVerifiedUser() && request.auth.uid in existing().participantUids));
+      allow delete: if isValidId(friendshipId) && (isSuperAdmin() || (isVerifiedUser() && request.auth.uid in existing().participantUids));
     }
 
-    // 10. Real-Time Multiplayer Rooms (1 VS 1 Duel & Room Party)
+    // 10. Real-Time Multiplayer Rooms
     match /rooms/{roomCode} {
       allow get: if isValidRoomCode(roomCode) && isSignedIn();
       allow list: if isAdmin() || (
@@ -447,13 +467,11 @@ service cloud.firestore {
         && isValidRoom(incoming(), roomCode)
         && (existing().status != 'finished' || isAdmin())
         && (
-          // Action: Host starts game, advances round, or finishes room
           (existing().hostUid == request.auth.uid
             && incoming().hostUid == existing().hostUid
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentIndex', 'roundStartedAt', 'playerCount', 'updatedAt']))
-          // Action: New verified player joins waiting room
           || (existing().status == 'waiting'
             && incoming().status == 'waiting'
             && incoming().hostUid == existing().hostUid
@@ -462,7 +480,6 @@ service cloud.firestore {
             && incoming().playerCount == existing().playerCount + 1
             && incoming().playerCount <= existing().maxPlayers
             && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt']))
-          // Action: Participant leaves waiting room
           || (existing().status == 'waiting'
             && incoming().status == 'waiting'
             && incoming().hostUid == existing().hostUid
@@ -474,9 +491,8 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt']))
           || (isAdmin() && incoming().updatedAt == request.time)
         );
-      allow delete: if isValidRoomCode(roomCode) && (isAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
+      allow delete: if isValidRoomCode(roomCode) && (isSuperAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
 
-      // 11. Room Participants (Master Gate synchronized with parent room)
       match /players/{playerId} {
         allow get: if isValidRoomCode(roomCode) && isValidId(playerId) && isSignedIn()
           && exists(/databases/$(database)/documents/rooms/$(roomCode));
@@ -511,32 +527,302 @@ service cloud.firestore {
             || (isAdmin() && incoming().updatedAt == request.time)
           );
         allow delete: if isValidRoomCode(roomCode) && isValidId(playerId)
-          && (isAdmin() || (isVerifiedUser() && isOwner(playerId)
+          && (isSuperAdmin() || (isVerifiedUser() && isOwner(playerId)
             && get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'waiting'));
       }
     }
 
-    // 12. World Challenge Country Overrides
+    // 11. World Challenge Country Overrides
     match /countries/{iso} {
       allow get: if iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$');
       allow list: if resource.data.active == true || isAdmin();
-      allow create, update: if isAdmin() && isValidCountry(incoming(), iso);
-      allow delete: if isAdmin() && iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$');
+      allow create, update: if isSuperAdmin() && isValidCountry(incoming(), iso);
+      allow delete: if isSuperAdmin() && iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$');
     }
 
-    // 13. Global App Settings
+    // 12. Global App Settings
     match /appSettings/{docId} {
       allow get: if docId == 'main';
       allow list: if isAdmin();
-      allow create, update: if isAdmin() && docId == 'main' && isValidAppSettings(incoming());
+      allow create, update: if isSuperAdmin() && docId == 'main' && isValidAppSettings(incoming());
       allow delete: if false;
     }
 
-    // 14. Immutable Admin Audit Logs
+    // 13. Immutable Admin Audit Logs
     match /adminLogs/{logId} {
       allow get, list: if isAdmin();
       allow create: if isValidId(logId) && isAdmin() && isValidAdminLog(incoming());
       allow update, delete: if false;
+    }
+
+    // 14. Extended Public User Profiles (Privacy-Aware, Zero PII/Email)
+    match /user_profiles/{userId} {
+      allow get: if isValidId(userId) && (
+        resource.data.profilePrivacy == 'public'
+        || isOwner(userId)
+        || isModerator()
+        || (isVerifiedUser() && resource.data.profilePrivacy == 'friends')
+      );
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().bio is string && incoming().bio.size() <= 160
+        && incoming().username is string && incoming().username.size() >= 3 && incoming().username.size() <= 24
+        && incoming().profilePrivacy in ['public', 'friends', 'private']
+        && incoming().messagePrivacy in ['everyone', 'friends', 'nobody']
+        && incoming().allowIncomingCalls is bool
+        && incoming().friendsOnlyVoice is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 15. Profile Photos (Strict MIME + size cap, compressed base64 WebP/JPEG/PNG)
+    match /profile_photos/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().dataUrl is string && incoming().dataUrl.size() <= 200000
+        && incoming().dataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')
+        && incoming().mimeType in ['image/webp', 'image/jpeg', 'image/png']
+        && incoming().sizeBytes is int && incoming().sizeBytes > 0 && incoming().sizeBytes <= 180000
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isModerator());
+    }
+
+    // 16. Blocked Users (Strict owner privacy)
+    match /blocked_users/{blockId} {
+      allow get, list: if isVerifiedUser() && (resource.data.blockerUid == request.auth.uid || isModerator());
+      allow create: if isValidId(blockId) && isVerifiedUser()
+        && incoming().blockerUid == request.auth.uid
+        && incoming().blockedUid != request.auth.uid
+        && isValidId(incoming().blockedUid)
+        && incoming().createdAt == request.time;
+      allow delete: if isVerifiedUser() && existing().blockerUid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // 17. Muted Users (Moderation restriction)
+    match /muted_users/{targetUid} {
+      allow get: if isValidId(targetUid) && (isOwner(targetUid) || isModerator());
+      allow list: if isModerator();
+      allow create, update: if isValidId(targetUid) && isModerator()
+        && incoming().uid == targetUid
+        && incoming().expiresAtMs is int
+        && incoming().mutedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(targetUid) && isModerator();
+    }
+
+    // 18. Private Conversations & Messages (STRICT Participant-Only — even Admins CANNOT read!)
+    match /private_conversations/{convId} {
+      allow get: if isVerifiedUser() && request.auth.uid in resource.data.participantUids;
+      allow list: if isVerifiedUser() && request.auth.uid in resource.data.participantUids;
+      allow create: if isValidId(convId) && isVerifiedUser()
+        && incoming().participantUids is list
+        && incoming().participantUids.size() == 2
+        && request.auth.uid in incoming().participantUids
+        && incoming().lastMessagePreview is string && incoming().lastMessagePreview.size() <= 140
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && request.auth.uid in existing().participantUids
+        && incoming().participantUids == existing().participantUids
+        && incoming().lastMessagePreview is string && incoming().lastMessagePreview.size() <= 140
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow get, list: if isVerifiedUser()
+          && request.auth.uid in get(/databases/$(database)/documents/private_conversations/$(convId)).data.participantUids;
+        allow create: if isValidId(msgId) && isVerifiedUser()
+          && request.auth.uid in get(/databases/$(database)/documents/private_conversations/$(convId)).data.participantUids
+          && incoming().senderUid == request.auth.uid
+          && incoming().text is string && incoming().text.size() <= 400
+          && (!('photoDataUrl' in incoming()) || incoming().photoDataUrl == '' || (incoming().photoDataUrl is string && incoming().photoDataUrl.size() <= 240000 && incoming().photoDataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')))
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && request.auth.uid in get(/databases/$(database)/documents/private_conversations/$(convId)).data.participantUids
+          && incoming().senderUid == existing().senderUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            // Participant marks read or hides for self
+            incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'deletedFor'])
+            // Sender edits message text
+            || (existing().senderUid == request.auth.uid
+                && incoming().text is string && incoming().text.size() <= 400
+                && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAtMs']))
+          );
+        allow delete: if false;
+      }
+    }
+
+    // 19. Room Party & Duel Chat
+    match /room_messages/{roomCode}/messages/{msgId} {
+      allow get, list: if isValidRoomCode(roomCode) && isSignedIn();
+      allow create: if isValidRoomCode(roomCode) && isValidId(msgId) && isVerifiedUser()
+        && incoming().senderUid == request.auth.uid
+        && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 300
+        && incoming().createdAt == request.time;
+      allow update: if isValidRoomCode(roomCode) && isValidId(msgId) && isVerifiedUser()
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions'])
+          || isModerator()
+        );
+      allow delete: if isValidRoomCode(roomCode) && isValidId(msgId)
+        && (isModerator() || (isVerifiedUser() && existing().senderUid == request.auth.uid));
+    }
+
+    // 20. Global Community Chat (Channel-partitioned, paginated)
+    match /global_messages/{msgId} {
+      allow get, list: if isSignedIn() && resource.data.channel in ['general', 'lfp', 'quiz', 'world', 'tournament', 'community'];
+      allow create: if isValidId(msgId) && isVerifiedUser()
+        && incoming().senderUid == request.auth.uid
+        && incoming().channel in ['general', 'lfp', 'quiz', 'world', 'tournament', 'community']
+        && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 400
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(msgId) && isModerator();
+      allow delete: if isValidId(msgId) && (isModerator() || (isVerifiedUser() && existing().senderUid == request.auth.uid));
+    }
+
+    // 21. Chat / Profile / Voice / Social Reports
+    match /chat_reports/{reportId} {
+      allow get, list: if isModerator() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isValidId(reportId) && isVerifiedUser()
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().details is string && incoming().details.size() <= 400
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(reportId) && isModerator()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'moderatorNote']);
+      allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
+
+    // 22. Dynamic Word Filter Rules
+    match /word_filters/{filterId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isValidId(filterId) && isModerator();
+    }
+
+    // 23. Immutable Moderation Action History
+    match /moderation_actions/{actionId} {
+      allow get, list: if isModerator();
+      allow create: if isValidId(actionId) && isModerator()
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 24. WebRTC Voice Rooms & Signaling (NO audio stored; SDP/ICE only, private signaling)
+    match /voice_rooms/{roomId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(roomId) && isVerifiedUser()
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(roomId) && isModerator();
+
+      match /participants/{participantUid} {
+        allow get, list: if isSignedIn();
+        allow create, update: if isValidId(roomId) && isVerifiedUser() && isOwner(participantUid)
+          && incoming().uid == participantUid
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(roomId) && (isOwner(participantUid) || isModerator());
+      }
+
+      match /signals/{signalId} {
+        allow get, list: if isVerifiedUser()
+          && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+        allow create: if isValidId(signalId) && isVerifiedUser()
+          && incoming().fromUid == request.auth.uid
+          && isValidId(incoming().toUid)
+          && incoming().kind in ['offer', 'answer', 'ice']
+          && incoming().payload is string && incoming().payload.size() <= 16000
+          && incoming().createdAt == request.time;
+        allow delete: if isVerifiedUser()
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+        allow update: if false;
+      }
+    }
+
+    // 25. Private 1-on-1 Voice Call Requests (Explicit consent required)
+    match /voice_call_requests/{callId} {
+      allow get, list: if isVerifiedUser()
+        && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid);
+      allow create: if isValidId(callId) && isVerifiedUser()
+        && incoming().callerUid == request.auth.uid
+        && incoming().calleeUid != request.auth.uid
+        && incoming().status == 'ringing'
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(callId) && isVerifiedUser()
+        && (existing().callerUid == request.auth.uid || existing().calleeUid == request.auth.uid)
+        && incoming().status in ['ringing', 'accepted', 'declined', 'ended', 'cancelled']
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(callId) && isVerifiedUser()
+        && (existing().callerUid == request.auth.uid || existing().calleeUid == request.auth.uid);
+    }
+
+    // 26. Admin Abuse Events
+    match /admin_events/{eventId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(eventId) && isEventAdmin()
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(eventId) && isSuperAdmin();
+    }
+
+    // 27. Admin Abuse Event Audit Logs
+    match /admin_event_actions/{actionId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(actionId) && isEventAdmin()
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 28. Official Tournaments
+    match /tournaments/{tournamentId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(tournamentId) && isEventAdmin()
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(tournamentId) && isSuperAdmin();
+
+      match /participants/{participantUid} {
+        allow get, list: if true;
+        allow create: if isValidId(participantUid) && isVerifiedUser() && isOwner(participantUid)
+          && incoming().uid == participantUid;
+        allow update: if isValidId(participantUid) && (isEventAdmin() || isOwner(participantUid));
+        allow delete: if isValidId(participantUid) && (isEventAdmin() || isOwner(participantUid));
+      }
+
+      match /matches/{matchId} {
+        allow get, list: if true;
+        allow create, update, delete: if isValidId(matchId) && isEventAdmin();
+      }
+    }
+
+    // 29. HAH?! TV Mode Broadcast Sessions (Spectators strictly READ-ONLY)
+    match /broadcast_sessions/{roomId} {
+      allow get: if isValidId(roomId) && (resource.data.isPublic == true || isSignedIn());
+      allow list: if resource.data.isPublic == true || isAdmin();
+      allow create: if isValidId(roomId) && isVerifiedUser()
+        && incoming().hostUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isVerifiedUser()
+        && (existing().hostUid == request.auth.uid || isEventAdmin())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(roomId) && isVerifiedUser()
+        && (existing().hostUid == request.auth.uid || isSuperAdmin());
+
+      // Viewer presence heartbeat only (cannot mutate scores/room/answers!)
+      match /viewers/{viewerId} {
+        allow get, list: if true;
+        allow create, update: if isValidId(viewerId)
+          && incoming().keys().hasOnly(['viewerId', 'lastSeenMs']);
+        allow delete: if isValidId(viewerId);
+      }
+    }
+
+    // 30. Host Broadcast Defaults
+    match /broadcast_settings/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow create, update: if isValidId(uid) && isVerifiedUser() && isOwner(uid);
+      allow delete: if isValidId(uid) && isOwner(uid);
     }
   }
 }
