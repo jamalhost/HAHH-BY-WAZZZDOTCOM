@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BellRing,
   BookOpen,
   Calendar,
   Compass,
@@ -13,6 +14,7 @@ import {
   Swords,
   Timer,
   TimerOff,
+  Tv,
   Users,
   Wifi,
   Zap,
@@ -32,6 +34,8 @@ interface ModesPageProps {
   ) => void;
   onOpenWorld: () => void;
   onOpenMultiplayer: (mode: MultiplayerMode) => void;
+  onOpenFamily?: () => void;
+  onOpenWatch?: () => void;
 }
 
 const ALL_CATEGORY_LIST = Object.values(CATEGORY_META).sort(
@@ -59,6 +63,8 @@ export const ModesPage: React.FC<ModesPageProps> = ({
   onStartGame,
   onOpenWorld,
   onOpenMultiplayer,
+  onOpenFamily,
+  onOpenWatch,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'semua'>('semua');
   const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty | 'semua'>('semua');
@@ -513,6 +519,54 @@ export const ModesPage: React.FC<ModesPageProps> = ({
               className="mt-5 w-full rounded-2xl bg-[#A855F7] hover:bg-purple-600 text-white font-display font-extrabold text-sm py-3 hah-card-shadow-purple hah-btn-press cursor-pointer"
             >
               Buat / Gabung Party
+            </button>
+          </div>
+
+          <div className="rounded-3xl bg-[#111827] text-white border-2 border-slate-800 p-6 flex flex-col hah-card-shadow-soft">
+            <div className="flex items-start justify-between gap-4">
+              <div className="w-11 h-11 rounded-2xl bg-[#FF5C8A] text-white border-2 border-white/20 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <span className="text-xs font-bold text-[#FACC15]">
+                TV + HP · Tanpa Login
+              </span>
+            </div>
+            <h3 className="mt-4 font-display font-extrabold text-lg">
+              Mode Keluarga TV
+            </h3>
+            <p className="mt-1.5 text-sm text-slate-300 flex-1">
+              Soal muncul besar di TV, keluarga balapan jawab di HP! Ada <strong>Tombol Bel</strong> (jawab lisan + voting Betul/Salah), <strong>Pilihan Ganda</strong>, dan <strong>Ngetik</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenFamily?.()}
+              className="mt-5 w-full rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm py-3 border-2 border-[#111827] hah-card-shadow-yellow hah-btn-press cursor-pointer"
+            >
+              Main Bareng Keluarga
+            </button>
+          </div>
+
+          <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 flex flex-col hah-card-shadow-soft">
+            <div className="flex items-start justify-between gap-4">
+              <div className="w-11 h-11 rounded-2xl bg-[#111827] text-[#FACC15] border-2 border-slate-900 flex items-center justify-center shrink-0">
+                <Tv className="w-5 h-5" />
+              </div>
+              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                Kode Room · Tanpa Login
+              </span>
+            </div>
+            <h3 className="mt-4 font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Tonton di TV
+            </h3>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 flex-1">
+              Cukup masukkan kode 6 karakter dari pemilik room untuk menonton siaran langsung Duel, Room Party, atau Mode Keluarga di Smart TV.
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenWatch?.()}
+              className="mt-5 w-full rounded-2xl bg-[#111827] dark:bg-slate-800 text-white font-display font-extrabold text-sm py-3 border-b-4 border-slate-950 hah-btn-press cursor-pointer"
+            >
+              Masukkan Kode TV
             </button>
           </div>
         </div>

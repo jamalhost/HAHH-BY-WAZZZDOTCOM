@@ -9,6 +9,15 @@ interface BroadcastControlsModalProps {
   onClose: () => void;
   session: BroadcastSession;
   onOpenWatchView: (roomId: string) => void;
+  onConfigSaved?: (cfg: {
+    title: string;
+    isPublic: boolean;
+    showQuestion: boolean;
+    showAnswers: boolean;
+    showChat: boolean;
+    showLeaderboard: boolean;
+    active: boolean;
+  }) => void;
 }
 
 export const BroadcastControlsModal: React.FC<BroadcastControlsModalProps> = ({
@@ -16,6 +25,7 @@ export const BroadcastControlsModal: React.FC<BroadcastControlsModalProps> = ({
   onClose,
   session,
   onOpenWatchView,
+  onConfigSaved,
 }) => {
   const [config, setConfig] = useState({
     title: session.title,
@@ -42,7 +52,8 @@ export const BroadcastControlsModal: React.FC<BroadcastControlsModalProps> = ({
         ...config,
         active: activate,
       });
-      setNotice(activate ? 'HAH?! TV Mode aktif & siap ditonton!' : 'Pengaturan siaran disimpan.');
+      onConfigSaved?.({ ...config, active: activate });
+      setNotice(activate ? 'HAH?! TV Mode aktif — TV cukup masukkan kode room tanpa login!' : 'Pengaturan siaran disimpan.');
     } catch {
       setNotice('Gagal menyimpan status siaran. Pastikan kamu sudah login sebagai host.');
     } finally {
@@ -53,6 +64,7 @@ export const BroadcastControlsModal: React.FC<BroadcastControlsModalProps> = ({
   const handleStop = async () => {
     setSaving(true);
     await endBroadcastSession(session.roomId).catch(() => {});
+    onConfigSaved?.({ ...config, active: false });
     setNotice('Broadcast telah dihentikan.');
     setSaving(false);
   };
@@ -105,7 +117,7 @@ export const BroadcastControlsModal: React.FC<BroadcastControlsModalProps> = ({
               <QRCodeSVG value={url} size={156} level="M" includeMargin={false} />
             </div>
             <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Scan dari Smart TV / Android TV / laptop untuk membuka mode penonton 16:9.
+              Scan QR atau buka <strong>/watch</strong> lalu masukkan kode <strong>{session.roomId}</strong> — <strong>TV tidak perlu login!</strong>
             </p>
             <div className="flex items-center gap-2 w-full">
               <button

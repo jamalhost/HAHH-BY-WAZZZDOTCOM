@@ -41,6 +41,7 @@ export async function createMultiplayerRoom(params: {
   category: CategoryId | 'semua';
   difficulty: Difficulty | 'semua';
   questionCount: number;
+  questionDurationSec?: number;
   maxPlayers: number;
   isPublic: boolean;
   displayName: string;
@@ -51,6 +52,7 @@ export async function createMultiplayerRoom(params: {
   const safeName = sanitizeDisplayName(params.displayName || user.displayName || 'Pemain HAH');
   const safeAvatar = (params.avatarId || 'petir').slice(0, 24);
   const clampedCount = Math.max(5, Math.min(12, Math.round(params.questionCount)));
+  const clampedDuration = Math.max(5, Math.min(60, Math.round(params.questionDurationSec ?? 15)));
   const clampedMaxPlayers =
     params.mode === 'duel' ? 2 : Math.max(2, Math.min(8, Math.round(params.maxPlayers)));
 
@@ -100,6 +102,7 @@ export async function createMultiplayerRoom(params: {
       maxPlayers: clampedMaxPlayers,
       playerCount: 1,
       isPublic: params.mode === 'duel' ? params.isPublic : false,
+      questionDurationSec: clampedDuration,
       roundStartedAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

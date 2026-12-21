@@ -83,7 +83,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               const active =
                 route === item.id ||
                 (item.id === 'modes' &&
-                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks')) ||
+                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks' || route === 'family')) ||
                 (item.id === 'community' && (route === 'messages' || route === 'friends'));
               return (
                 <button

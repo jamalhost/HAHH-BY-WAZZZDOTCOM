@@ -39,7 +39,8 @@ export type PageRoute =
   | 'community'
   | 'messages'
   | 'tournaments'
-  | 'watch';
+  | 'watch'
+  | 'family';
 
 export type WorldContinent =
   | 'Asia'
@@ -306,6 +307,7 @@ export interface MultiplayerRoom {
   maxPlayers: number;
   playerCount: number;
   isPublic: boolean;
+  questionDurationSec?: number;
   roundStartedAt?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;

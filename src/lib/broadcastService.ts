@@ -14,10 +14,13 @@ import { db } from './firebase';
 import { BroadcastSession } from '../types/social';
 
 export async function publishBroadcastSession(session: BroadcastSession): Promise<void> {
+  const sanitized = Object.fromEntries(
+    Object.entries(session).filter(([, value]) => value !== undefined)
+  );
   await setDoc(
     doc(db, 'broadcast_sessions', session.roomId),
     {
-      ...session,
+      ...sanitized,
       updatedAtMs: Date.now(),
       updatedAt: serverTimestamp(),
     },

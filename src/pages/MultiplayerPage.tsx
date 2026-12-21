@@ -117,6 +117,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const [partyDifficulty] = useState<Difficulty | 'semua'>('semua');
   const [partyQuestions, setPartyQuestions] = useState<number>(7);
   const [partyMaxPlayers, setPartyMaxPlayers] = useState<number>(6);
+  const [customDurationSec, setCustomDurationSec] = useState<number>(15);
   const [joinCodeInput, setJoinCodeInput] = useState<string>(normalizeRoomCode(initialRoomCode));
 
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
@@ -142,6 +143,20 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const [chatEnabled, setChatEnabled] = useState(true);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastLive, setBroadcastLive] = useState(false);
+  const [broadcastConfig, setBroadcastConfig] = useState<{
+    title?: string;
+    isPublic: boolean;
+    showQuestion: boolean;
+    showAnswers: boolean;
+    showChat: boolean;
+    showLeaderboard: boolean;
+  }>({
+    isPublic: true,
+    showQuestion: true,
+    showAnswers: true,
+    showChat: true,
+    showLeaderboard: true,
+  });
   const [wordFilters, setWordFilters] = useState<WordFilterEntry[]>([]);
 
   const localRoundStartMsRef = useRef<number>(Date.now());
@@ -206,6 +221,11 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const currentQuestion =
     room && room.status === 'playing' ? roomQuestions[room.currentIndex] || null : null;
 
+  const effectiveTimeLimit = Math.max(
+    5,
+    Math.min(60, Number(room?.questionDurationSec || currentQuestion?.timeLimit || 15))
+  );
+
   const isAnswered = room ? answeredRound === room.currentIndex : false;
 
   useEffect(() => {
@@ -217,26 +237,27 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
     if (!room) return null;
     const winnerName =
       room.status === 'finished' && rankedPlayers[0] ? rankedPlayers[0].displayName : '';
-    return {
+    const base: BroadcastSession = {
       roomId: room.code,
-      title: room.mode === 'duel' ? `Duel HAH?! #${room.code}` : `Room Party HAH?! #${room.code}`,
+      title:
+        broadcastConfig.title ||
+        (room.mode === 'duel' ? `Duel HAH?! #${room.code}` : `Room Party HAH?! #${room.code}`),
       hostUid: room.hostUid,
       hostName: players.find((p) => p.uid === room.hostUid)?.displayName || progress.displayName,
       mode: room.mode === 'duel' ? 'duel' : 'party',
-      isPublic: true,
+      isPublic: broadcastConfig.isPublic,
       active: broadcastLive || room.status !== 'finished',
       status: room.status,
-      showQuestion: true,
-      showAnswers: true,
-      showChat: true,
-      showLeaderboard: true,
+      showQuestion: broadcastConfig.showQuestion,
+      showAnswers: broadcastConfig.showAnswers,
+      showChat: broadcastConfig.showChat,
+      showLeaderboard: broadcastConfig.showLeaderboard,
       currentIndex: room.currentIndex,
       totalQuestions: room.questionCount,
       timeRemainingSec: Math.max(0, Math.ceil(remainingTime)),
       currentQuestionText: currentQuestion?.question || '',
       currentOptions: currentQuestion?.options || [],
       currentCorrectIndex: currentQuestion?.correctIndex,
-      currentFlagIso: currentQuestion?.flagIso,
       winnerName,
       players: rankedPlayers.map((p) => ({
         uid: p.uid,
@@ -250,7 +271,20 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
       viewerCount: 0,
       updatedAtMs: Date.now(),
     };
-  }, [room, rankedPlayers, players, progress.displayName, broadcastLive, remainingTime, currentQuestion]);
+    if (currentQuestion?.flagIso) {
+      base.currentFlagIso = currentQuestion.flagIso;
+    }
+    return base;
+  }, [
+    room,
+    rankedPlayers,
+    players,
+    progress.displayName,
+    broadcastLive,
+    broadcastConfig,
+    remainingTime,
+    currentQuestion,
+  ]);
 
   useEffect(() => {
     if (!isHost || !broadcastLive || !broadcastSessionPayload) return;
@@ -284,8 +318,8 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
     // Clamp skew to avoid instant timeout if client clock is slightly ahead
     localRoundStartMsRef.current =
       serverStart && Math.abs(now - serverStart) < 5000 ? serverStart : now;
-    setRemainingTime(currentQuestion.timeLimit);
-  }, [room?.code, room?.status, room?.currentIndex, currentQuestion?.id]);
+    setRemainingTime(effectiveTimeLimit);
+  }, [room?.code, room?.status, room?.currentIndex, currentQuestion?.id, effectiveTimeLimit]);
 
   // Award XP once when room finishes
   useEffect(() => {
@@ -311,14 +345,14 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
       if (!room || !currentQuestion || !me || isAnswered || submittingAnswer) return;
 
       const rem = computeRemainingSeconds({
-        timeLimit: currentQuestion.timeLimit,
+        timeLimit: effectiveTimeLimit,
         roundStartedAtMs: localRoundStartMsRef.current,
         nowMs: Date.now(),
       });
 
       const { result, patch } = computePlayerAnswerUpdate({
         player: me,
-        question: currentQuestion,
+        question: { ...currentQuestion, timeLimit: effectiveTimeLimit },
         selectedIndex: choiceIndex,
         remainingTime: choiceIndex === null ? 0 : rem,
         questionIndex: room.currentIndex,
@@ -344,7 +378,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
         setSubmittingAnswer(false);
       }
     },
-    [room, currentQuestion, me, isAnswered, submittingAnswer, soundEnabled]
+    [room, currentQuestion, effectiveTimeLimit, me, isAnswered, submittingAnswer, soundEnabled]
   );
 
   // Live countdown ticker
@@ -352,7 +386,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
     if (!room || room.status !== 'playing' || !currentQuestion || isAnswered) return;
     const interval = window.setInterval(() => {
       const rem = computeRemainingSeconds({
-        timeLimit: currentQuestion.timeLimit,
+        timeLimit: effectiveTimeLimit,
         roundStartedAtMs: localRoundStartMsRef.current,
         nowMs: Date.now(),
       });
@@ -363,7 +397,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
       }
     }, 100);
     return () => window.clearInterval(interval);
-  }, [room?.status, room?.currentIndex, currentQuestion, isAnswered, handleAnswer]);
+  }, [room?.status, room?.currentIndex, currentQuestion, effectiveTimeLimit, isAnswered, handleAnswer]);
 
   // Host auto-advances smoothly once all players have answered
   const allAnswered = room ? haveAllPlayersAnswered(players, room.currentIndex) : false;
@@ -464,6 +498,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
           category: 'semua',
           difficulty: 'semua',
           questionCount: 7,
+          questionDurationSec: customDurationSec,
           maxPlayers: 2,
           isPublic: true,
           displayName: progress.displayName,
@@ -491,6 +526,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
         category: mode === 'party' ? partyCategory : 'semua',
         difficulty: mode === 'party' ? partyDifficulty : 'semua',
         questionCount: mode === 'party' ? partyQuestions : 7,
+        questionDurationSec: customDurationSec,
         maxPlayers: mode === 'party' ? partyMaxPlayers : 2,
         isPublic: false,
         displayName: progress.displayName,
@@ -700,7 +736,45 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                      <Clock className="w-3.5 h-3.5 text-[#2563EB]" />
+                      Durasi per Soal (Duel)
+                    </span>
+                    <span className="text-xs font-extrabold text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                      {customDurationSec} detik
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[5, 8, 10, 15, 20, 30, 45, 60].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setCustomDurationSec(sec)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
+                          customDurationSec === sec
+                            ? 'bg-[#2563EB] text-white'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-[#2563EB]'
+                        }`}
+                      >
+                        {sec}d
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={60}
+                    step={1}
+                    value={customDurationSec}
+                    aria-label="Durasi kustom per soal duel"
+                    onChange={(e) => setCustomDurationSec(Number(e.target.value))}
+                    className="w-full accent-[#2563EB]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <button
                     type="button"
                     disabled={busy}
@@ -788,6 +862,56 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                       <option value={8}>8 Pemain</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                      <Clock className="w-3.5 h-3.5 text-[#A855F7]" />
+                      Durasi Kustom per Soal
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={5}
+                        max={60}
+                        value={customDurationSec}
+                        aria-label="Input durasi detik per soal"
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (!Number.isNaN(v)) setCustomDurationSec(Math.max(5, Math.min(60, v)));
+                        }}
+                        className="w-16 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-center text-xs font-extrabold tabular-nums"
+                      />
+                      <span className="text-xs font-bold text-slate-500">dtk</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[5, 8, 10, 15, 20, 30, 45, 60].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setCustomDurationSec(sec)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
+                          customDurationSec === sec
+                            ? 'bg-[#A855F7] text-white'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-[#A855F7]'
+                        }`}
+                      >
+                        {sec}d
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={60}
+                    step={1}
+                    value={customDurationSec}
+                    aria-label="Slider durasi kustom per soal party"
+                    onChange={(e) => setCustomDurationSec(Number(e.target.value))}
+                    className="w-full accent-[#A855F7]"
+                  />
                 </div>
 
                 <button
@@ -882,9 +1006,9 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
               <p className="text-xs font-bold uppercase tracking-wider text-[#FACC15]">
                 {room.mode === 'duel'
                   ? room.isPublic
-                    ? '1 VS 1 Duel Publik · Menunggu Lawan'
-                    : '1 VS 1 Duel Privat'
-                  : `Room Party · ${room.questionCount} Soal`}
+                    ? `1 VS 1 Duel Publik · ${room.questionDurationSec || 15} dtk/soal`
+                    : `1 VS 1 Duel Privat · ${room.questionDurationSec || 15} dtk/soal`
+                  : `Room Party · ${room.questionCount} Soal · ${room.questionDurationSec || 15} dtk/soal`}
               </p>
               <h1 className="mt-1 font-display font-extrabold text-3xl md:text-4xl tracking-[0.18em]">
                 {room.code}
@@ -1048,6 +1172,17 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
             onClose={() => setBroadcastOpen(false)}
             session={broadcastSessionPayload}
             onOpenWatchView={(id) => onOpenWatch?.(id)}
+            onConfigSaved={(cfg) => {
+              setBroadcastConfig({
+                title: cfg.title,
+                isPublic: cfg.isPublic,
+                showQuestion: cfg.showQuestion,
+                showAnswers: cfg.showAnswers,
+                showChat: cfg.showChat,
+                showLeaderboard: cfg.showLeaderboard,
+              });
+              setBroadcastLive(cfg.active);
+            }}
           />
         )}
       </div>
@@ -1056,7 +1191,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
 
   // --- VIEW 3: LIVE GAMEPLAY ---
   if (room.status === 'playing' && currentQuestion) {
-    const pct = currentQuestion.timeLimit > 0 ? Math.max(0, Math.min(100, (remainingTime / currentQuestion.timeLimit) * 100)) : 0;
+    const pct = effectiveTimeLimit > 0 ? Math.max(0, Math.min(100, (remainingTime / effectiveTimeLimit) * 100)) : 0;
     const isUrgent = !isAnswered && remainingTime <= 4;
     const answeredCount = players.filter((p) => p.lastAnsweredIndex >= room.currentIndex).length;
     const categoryMeta = CATEGORY_META[currentQuestion.category];
@@ -1304,6 +1439,17 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
             onClose={() => setBroadcastOpen(false)}
             session={broadcastSessionPayload}
             onOpenWatchView={(id) => onOpenWatch?.(id)}
+            onConfigSaved={(cfg) => {
+              setBroadcastConfig({
+                title: cfg.title,
+                isPublic: cfg.isPublic,
+                showQuestion: cfg.showQuestion,
+                showAnswers: cfg.showAnswers,
+                showChat: cfg.showChat,
+                showLeaderboard: cfg.showLeaderboard,
+              });
+              setBroadcastLive(cfg.active);
+            }}
           />
         )}
       </div>

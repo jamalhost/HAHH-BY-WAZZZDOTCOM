@@ -218,7 +218,7 @@ service cloud.firestore {
 
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'mode', 'hostUid', 'hostName', 'category', 'difficulty', 'questionIds', 'questionCount', 'currentIndex', 'status', 'maxPlayers', 'playerCount', 'isPublic', 'roundStartedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'mode', 'hostUid', 'hostName', 'category', 'difficulty', 'questionIds', 'questionCount', 'currentIndex', 'status', 'maxPlayers', 'playerCount', 'isPublic', 'roundStartedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'mode', 'hostUid', 'hostName', 'category', 'difficulty', 'questionIds', 'questionCount', 'currentIndex', 'status', 'maxPlayers', 'playerCount', 'isPublic', 'questionDurationSec', 'roundStartedAt', 'createdAt', 'updatedAt'])
         && data.code == roomCode
         && isValidRoomCode(data.code)
         && data.mode in ['duel', 'party']
@@ -235,6 +235,7 @@ service cloud.firestore {
         && (data.mode != 'duel' || data.maxPlayers == 2)
         && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= data.maxPlayers
         && data.isPublic is bool
+        && (!('questionDurationSec' in data) || (data.questionDurationSec is int && data.questionDurationSec >= 5 && data.questionDurationSec <= 60))
         && data.roundStartedAt is timestamp
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -796,9 +797,9 @@ service cloud.firestore {
       }
     }
 
-    // 29. HAH?! TV Mode Broadcast Sessions (Spectators strictly READ-ONLY)
+    // 29. HAH?! TV Mode Broadcast Sessions (Code-only TV get without login; strictly READ-ONLY for spectators)
     match /broadcast_sessions/{roomId} {
-      allow get: if isValidId(roomId) && (resource.data.isPublic == true || isSignedIn());
+      allow get: if isValidId(roomId);
       allow list: if resource.data.isPublic == true || isAdmin();
       allow create: if isValidId(roomId) && isVerifiedUser()
         && incoming().hostUid == request.auth.uid
@@ -823,6 +824,87 @@ service cloud.firestore {
       allow get: if isValidId(uid) && isOwner(uid);
       allow create, update: if isValidId(uid) && isVerifiedUser() && isOwner(uid);
       allow delete: if isValidId(uid) && isOwner(uid);
+    }
+
+    // 31. Mode Keluarga TV Game Show (Code-only rooms — no mandatory login; list disabled)
+    match /family_rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if false;
+      allow create: if isValidRoomCode(roomCode)
+        && incoming().keys().hasAll(['code', 'title', 'hostToken', 'hostName', 'category', 'difficulty', 'answerMode', 'currentRoundMode', 'durationSec', 'showOptionsOnTv', 'questionIds', 'questionCount', 'currentIndex', 'phase', 'buzzerWinnerId', 'buzzerWinnerName', 'buzzerWinnerAvatar', 'buzzerWinnerAtMs', 'buzzerBlockedIds', 'roundCorrectIds', 'revealSummary', 'roundStartedAtMs', 'updatedAtMs', 'createdAtMs'])
+        && incoming().keys().hasOnly(['code', 'title', 'hostToken', 'hostName', 'category', 'difficulty', 'answerMode', 'currentRoundMode', 'durationSec', 'showOptionsOnTv', 'questionIds', 'questionCount', 'currentIndex', 'phase', 'buzzerWinnerId', 'buzzerWinnerName', 'buzzerWinnerAvatar', 'buzzerWinnerAtMs', 'buzzerBlockedIds', 'roundCorrectIds', 'revealSummary', 'roundStartedAtMs', 'updatedAtMs', 'createdAtMs'])
+        && incoming().code == roomCode
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 64
+        && incoming().hostToken is string && incoming().hostToken.size() >= 12 && incoming().hostToken.size() <= 40
+        && incoming().hostName is string && incoming().hostName.size() >= 1 && incoming().hostName.size() <= 32
+        && incoming().answerMode in ['buzzer', 'mcq', 'typing', 'mix']
+        && incoming().currentRoundMode in ['buzzer', 'mcq', 'typing']
+        && incoming().durationSec is int && incoming().durationSec >= 0 && incoming().durationSec <= 120
+        && incoming().showOptionsOnTv is bool
+        && incoming().questionIds is list && incoming().questionIds.size() >= 3 && incoming().questionIds.size() <= 30
+        && incoming().questionCount is int && incoming().questionCount == incoming().questionIds.size()
+        && incoming().currentIndex is int && incoming().currentIndex >= 0 && incoming().currentIndex <= incoming().questionCount
+        && incoming().phase == 'waiting';
+      allow update: if isValidRoomCode(roomCode)
+        && incoming().code == existing().code
+        && incoming().hostToken == existing().hostToken
+        && incoming().questionIds == existing().questionIds
+        && incoming().phase in ['waiting', 'question', 'buzzed', 'voting', 'reveal', 'finished']
+        && incoming().currentRoundMode in ['buzzer', 'mcq', 'typing']
+        && incoming().currentIndex is int && incoming().currentIndex >= 0 && incoming().currentIndex <= existing().questionCount
+        && incoming().buzzerWinnerId is string && incoming().buzzerWinnerId.size() <= 64
+        && incoming().buzzerWinnerName is string && incoming().buzzerWinnerName.size() <= 32
+        && incoming().revealSummary is string && incoming().revealSummary.size() <= 240;
+      allow delete: if isValidRoomCode(roomCode) && isSuperAdmin();
+
+      match /players/{playerId} {
+        allow get, list: if isValidRoomCode(roomCode);
+        allow create, update: if isValidRoomCode(roomCode) && isValidId(playerId)
+          && incoming().keys().hasAll(['id', 'displayName', 'avatarId', 'score', 'correctCount', 'streak', 'joinedAtMs', 'updatedAtMs'])
+          && incoming().keys().hasOnly(['id', 'displayName', 'avatarId', 'score', 'correctCount', 'streak', 'joinedAtMs', 'updatedAtMs'])
+          && incoming().id == playerId
+          && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 32
+          && incoming().avatarId is string && incoming().avatarId.size() >= 1 && incoming().avatarId.size() <= 24
+          && incoming().score is int && incoming().score >= 0 && incoming().score <= 20000
+          && incoming().correctCount is int && incoming().correctCount >= 0 && incoming().correctCount <= 30
+          && incoming().streak is int && incoming().streak >= 0 && incoming().streak <= 30;
+        allow delete: if isValidRoomCode(roomCode) && isValidId(playerId);
+      }
+
+      match /buzzes/{buzzId} {
+        allow get, list: if isValidRoomCode(roomCode);
+        allow create, update: if isValidRoomCode(roomCode) && isValidId(buzzId)
+          && incoming().keys().hasOnly(['playerId', 'displayName', 'avatarId', 'buzzedAtMs'])
+          && incoming().playerId == buzzId
+          && incoming().displayName is string && incoming().displayName.size() <= 32
+          && incoming().avatarId is string && incoming().avatarId.size() <= 24
+          && incoming().buzzedAtMs is int;
+        allow delete: if isValidRoomCode(roomCode) && isValidId(buzzId);
+      }
+
+      match /answers/{answerId} {
+        allow get, list: if isValidRoomCode(roomCode);
+        allow create, update: if isValidRoomCode(roomCode) && isValidId(answerId)
+          && incoming().keys().hasAll(['playerId', 'displayName', 'avatarId', 'roundIndex', 'roundMode', 'isAutoCorrect', 'submittedAtMs'])
+          && incoming().keys().hasOnly(['playerId', 'displayName', 'avatarId', 'roundIndex', 'roundMode', 'selectedIndex', 'typedText', 'isAutoCorrect', 'overrideApproved', 'submittedAtMs'])
+          && incoming().playerId == answerId
+          && incoming().roundMode in ['buzzer', 'mcq', 'typing']
+          && incoming().isAutoCorrect is bool
+          && incoming().roundIndex is int && incoming().roundIndex >= 0 && incoming().roundIndex <= 30
+          && (!('typedText' in incoming()) || (incoming().typedText is string && incoming().typedText.size() <= 120))
+          && (!('selectedIndex' in incoming()) || (incoming().selectedIndex is int && incoming().selectedIndex >= 0 && incoming().selectedIndex <= 3));
+        allow delete: if isValidRoomCode(roomCode) && isValidId(answerId);
+      }
+
+      match /votes/{voteId} {
+        allow get, list: if isValidRoomCode(roomCode);
+        allow create, update: if isValidRoomCode(roomCode) && isValidId(voteId)
+          && incoming().keys().hasOnly(['voterId', 'voterName', 'targetPlayerId', 'roundIndex', 'verdict', 'votedAtMs'])
+          && incoming().verdict in ['yes', 'no']
+          && incoming().roundIndex is int && incoming().roundIndex >= 0 && incoming().roundIndex <= 30
+          && incoming().voterName is string && incoming().voterName.size() <= 32;
+        allow delete: if isValidRoomCode(roomCode) && isValidId(voteId);
+      }
     }
   }
 }

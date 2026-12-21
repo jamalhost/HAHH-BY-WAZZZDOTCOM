@@ -14,8 +14,10 @@ import { PACK_SEJARAH_100 } from './packSejarah100';
 import { PACK_MATEMATIKA_80 } from './packMatematika80';
 import { PACK_OBSERVASI_50 } from './packObservasi50';
 import { PACK_RANDOM_50 } from './packRandom50';
+import { buildMassive5000Pack } from './massive5000';
+import { normalizePrompt } from './massive5000/utils';
 
-export const LOCAL_QUESTIONS: Question[] = [
+const BASE_QUESTIONS: Question[] = [
   ...LOGIKA_ABSURD_QUESTIONS,
   ...BUDAYA_MEME_QUESTIONS,
   ...OBSERVASI_REFLEKS_QUESTIONS,
@@ -32,3 +34,13 @@ export const LOCAL_QUESTIONS: Question[] = [
   ...PACK_OBSERVASI_50,
   ...PACK_RANDOM_50,
 ];
+
+const BASE_PROMPT_KEYS = new Set(BASE_QUESTIONS.map((q) => normalizePrompt(q.question)));
+
+export const MASSIVE_5000_QUESTIONS: Question[] = buildMassive5000Pack(BASE_PROMPT_KEYS);
+
+export const LOCAL_QUESTIONS: Question[] = [
+  ...BASE_QUESTIONS,
+  ...MASSIVE_5000_QUESTIONS,
+];
+

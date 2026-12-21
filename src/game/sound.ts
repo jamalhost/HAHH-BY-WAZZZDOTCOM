@@ -78,6 +78,14 @@ export function playFinishSound(enabled: boolean, isHighScore: boolean) {
   });
 }
 
+export function playBellSound(enabled: boolean) {
+  if (!enabled) return;
+  // Bright game-show bell ring (fundamental + metallic harmonic overtone)
+  playTone(1046.5, 0.55, 'sine', 0.14, 0);
+  playTone(2093.0, 0.35, 'triangle', 0.07, 0);
+  playTone(3136.0, 0.22, 'sine', 0.04, 0.01);
+}
+
 let musicTimer: number | null = null;
 let musicStep = 0;
 const CHORDS = [

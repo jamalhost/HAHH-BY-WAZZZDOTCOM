@@ -167,6 +167,7 @@
         "maxPlayers": { "type": "integer" },
         "playerCount": { "type": "integer" },
         "isPublic": { "type": "boolean" },
+        "questionDurationSec": { "type": "integer", "minimum": 5, "maximum": 60 },
         "roundStartedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -237,6 +238,20 @@
         "timestampIso": { "type": "string", "maxLength": 40 }
       },
       "required": ["adminEmail", "action", "target", "timestampIso"]
+    },
+    "FamilyRoom": {
+      "title": "FamilyRoom",
+      "description": "Code-only Family TV Game Show room supporting buzzer speech+voting, MCQ, and typing modes without mandatory login.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "answerMode": { "type": "string", "enum": ["buzzer", "mcq", "typing", "mix"] },
+        "currentRoundMode": { "type": "string", "enum": ["buzzer", "mcq", "typing"] },
+        "durationSec": { "type": "integer", "minimum": 0, "maximum": 120 },
+        "phase": { "type": "string", "enum": ["waiting", "question", "buzzed", "voting", "reveal", "finished"] }
+      },
+      "required": ["code", "title", "answerMode", "currentRoundMode", "durationSec", "phase"]
     }
   },
   "firestore": {
@@ -295,6 +310,10 @@
     "/adminLogs/{logId}": {
       "schema": { "$ref": "AdminLog" },
       "description": "Immutable admin audit log records."
+    },
+    "/family_rooms/{roomCode}": {
+      "schema": { "$ref": "FamilyRoom" },
+      "description": "Code-only Mode Keluarga TV game show rooms."
     }
   }
 }

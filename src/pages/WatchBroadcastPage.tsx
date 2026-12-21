@@ -2,19 +2,31 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
+  BellRing,
   Cast,
   Clock,
   Crown,
   Eye,
+  KeyRound,
   Maximize2,
   Minimize2,
   QrCode,
   Radio,
+  ThumbsDown,
+  ThumbsUp,
   Trophy,
   Tv,
+  Users,
   X,
 } from 'lucide-react';
+import { Question } from '../types';
 import { BroadcastSession, RoomChatMessage } from '../types/social';
+import {
+  FamilyAnswer,
+  FamilyPlayer,
+  FamilyRoom,
+  FamilyVote,
+} from '../types/family';
 import {
   buildBroadcastUrl,
   removeSpectatorHeartbeat,
@@ -22,50 +34,151 @@ import {
   subscribeBroadcastSession,
   subscribeBroadcastViewerCount,
 } from '../lib/broadcastService';
+import {
+  subscribeFamilyAnswers,
+  subscribeFamilyPlayers,
+  subscribeFamilyRoom,
+  subscribeFamilyVotes,
+} from '../lib/familyService';
 import { subscribeRoomMessages } from '../lib/chatService';
+import { auth } from '../lib/firebase';
+import { normalizeRoomCode } from '../game/multiplayer';
+import { sortFamilyPlayers, tallyVotes } from '../game/family';
+import { playBellSound } from '../game/sound';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { FlagIcon } from '../components/FlagIcon';
 
 interface WatchBroadcastPageProps {
   roomId: string;
+  allQuestions?: Question[];
+  soundEnabled?: boolean;
   onExit: () => void;
+  onSelectCode?: (code: string) => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
-export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, onExit }) => {
+export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
+  roomId,
+  allQuestions = [],
+  soundEnabled = true,
+  onExit,
+  onSelectCode,
+}) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [activeCode, setActiveCode] = useState<string>(normalizeRoomCode(roomId));
+  const [codeInput, setCodeInput] = useState<string>(normalizeRoomCode(roomId));
+  const [codeError, setCodeError] = useState<string | null>(null);
+
   const [session, setSession] = useState<BroadcastSession | null>(null);
+  const [familyRoom, setFamilyRoom] = useState<FamilyRoom | null>(null);
+  const [familyPlayers, setFamilyPlayers] = useState<FamilyPlayer[]>([]);
+  const [familyAnswers, setFamilyAnswers] = useState<FamilyAnswer[]>([]);
+  const [familyVotes, setFamilyVotes] = useState<FamilyVote[]>([]);
   const [viewerCount, setViewerCount] = useState(0);
   const [chatFeed, setChatFeed] = useState<RoomChatMessage[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [castHint, setCastHint] = useState<string | null>(null);
+  const [remainingFamilySec, setRemainingFamilySec] = useState<number>(0);
 
-  const normalizedId = roomId.toUpperCase();
-  const broadcastUrl = useMemo(() => buildBroadcastUrl(normalizedId), [normalizedId]);
+  const lastBuzzIdRef = useRef<string>('');
 
   useEffect(() => {
+    const norm = normalizeRoomCode(roomId);
+    if (norm) {
+      setActiveCode(norm);
+      setCodeInput(norm);
+    }
+  }, [roomId]);
+
+  // Subscribe to BOTH broadcast_sessions (Duel/Party) and family_rooms (Mode Keluarga) without requiring login!
+  useEffect(() => {
+    if (!activeCode || activeCode.length !== 6) {
+      setSession(null);
+      setFamilyRoom(null);
+      return;
+    }
+
     const viewerId = `sp_${Math.random().toString(36).slice(2, 10)}`;
-    const unsubSession = subscribeBroadcastSession(normalizedId, setSession);
-    const unsubViewers = subscribeBroadcastViewerCount(normalizedId, setViewerCount);
-    sendSpectatorHeartbeat(normalizedId, viewerId);
-    const beat = window.setInterval(() => sendSpectatorHeartbeat(normalizedId, viewerId), 20_000);
+    const unsubSession = subscribeBroadcastSession(activeCode, setSession);
+    const unsubViewers = subscribeBroadcastViewerCount(activeCode, setViewerCount);
+    const unsubFamRoom = subscribeFamilyRoom(activeCode, setFamilyRoom);
+    sendSpectatorHeartbeat(activeCode, viewerId);
+    const beat = window.setInterval(() => sendSpectatorHeartbeat(activeCode, viewerId), 20_000);
+
     return () => {
       window.clearInterval(beat);
-      removeSpectatorHeartbeat(normalizedId, viewerId);
+      removeSpectatorHeartbeat(activeCode, viewerId);
       unsubSession();
       unsubViewers();
+      unsubFamRoom();
     };
-  }, [normalizedId]);
+  }, [activeCode]);
 
+  // Subscribe to family subcollections whenever familyRoom becomes live
   useEffect(() => {
-    if (!session?.showChat) {
+    if (!activeCode || !familyRoom) return;
+    const u1 = subscribeFamilyPlayers(activeCode, setFamilyPlayers);
+    const u2 = subscribeFamilyAnswers(activeCode, setFamilyAnswers);
+    const u3 = subscribeFamilyVotes(activeCode, setFamilyVotes);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [activeCode, Boolean(familyRoom)]);
+
+  // Play bell sound on TV when someone buzzes first in Mode Keluarga
+  useEffect(() => {
+    if (!familyRoom?.buzzerWinnerId) {
+      lastBuzzIdRef.current = '';
+      return;
+    }
+    const key = `${familyRoom.currentIndex}_${familyRoom.buzzerWinnerId}_${familyRoom.buzzerWinnerAtMs}`;
+    if (key !== lastBuzzIdRef.current) {
+      lastBuzzIdRef.current = key;
+      playBellSound(soundEnabled);
+    }
+  }, [familyRoom?.currentIndex, familyRoom?.buzzerWinnerId, familyRoom?.buzzerWinnerAtMs, soundEnabled]);
+
+  // Countdown ticker for Family TV mode
+  useEffect(() => {
+    if (!familyRoom || familyRoom.phase !== 'question' || familyRoom.durationSec <= 0) {
+      setRemainingFamilySec(familyRoom?.durationSec ?? 0);
+      return;
+    }
+    const tick = () => {
+      const elapsed = Math.max(0, (Date.now() - familyRoom.roundStartedAtMs) / 1000);
+      setRemainingFamilySec(Math.max(0, Math.ceil(familyRoom.durationSec - elapsed)));
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [familyRoom?.phase, familyRoom?.durationSec, familyRoom?.roundStartedAtMs]);
+
+  // Guard room_messages subscription: only subscribe when authenticated to avoid permission-denied on login-free TVs
+  useEffect(() => {
+    if (!activeCode || !session?.showChat || !auth.currentUser) {
       setChatFeed([]);
       return;
     }
-    return subscribeRoomMessages(normalizedId, (list) => setChatFeed(list.slice(-6)));
-  }, [session?.showChat, normalizedId]);
+    return subscribeRoomMessages(activeCode, (list) => setChatFeed(list.slice(-6)));
+  }, [activeCode, session?.showChat]);
+
+  const broadcastUrl = useMemo(() => buildBroadcastUrl(activeCode || 'XXXXXX'), [activeCode]);
+
+  const handleSubmitCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const norm = normalizeRoomCode(codeInput);
+    if (norm.length !== 6) {
+      setCodeError('Kode room harus terdiri dari 6 huruf atau angka.');
+      return;
+    }
+    setCodeError(null);
+    setActiveCode(norm);
+    onSelectCode?.(norm);
+  };
 
   const toggleFullscreen = async () => {
     try {
@@ -82,16 +195,20 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
   };
 
   const handleCast = async () => {
-    const nav = navigator as unknown as { presentation?: { defaultRequest?: { start?: () => Promise<void> } } };
+    const nav = navigator as unknown as {
+      presentation?: { defaultRequest?: { start?: () => Promise<void> } };
+    };
     if (nav.presentation?.defaultRequest?.start) {
       try {
         await nav.presentation.defaultRequest.start();
         return;
       } catch {
-        // Fall through to honest instruction
+        // fallback below
       }
     }
-    setCastHint('Casting langsung belum tersedia di browser ini. Gunakan fitur Cast bawaan Chrome/Edge atau buka QR Code di browser Smart TV.');
+    setCastHint(
+      'Gunakan fitur Cast bawaan Chrome/Edge atau buka tautan TV / QR Code di browser Smart TV.'
+    );
   };
 
   const sortedPlayers = useMemo(() => {
@@ -99,6 +216,376 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
     return [...session.players].sort((a, b) => b.score - a.score || b.correctCount - a.correctCount);
   }, [session?.players]);
 
+  const sortedFamily = useMemo(() => sortFamilyPlayers(familyPlayers), [familyPlayers]);
+
+  const currentFamilyQuestion = useMemo(() => {
+    if (!familyRoom) return null;
+    const qId = familyRoom.questionIds[familyRoom.currentIndex];
+    return allQuestions.find((q) => q.id === qId) || null;
+  }, [familyRoom, allQuestions]);
+
+  // --- CODE ENTRY SCREEN (NO LOGIN REQUIRED) ---
+  if (!activeCode || activeCode.length !== 6) {
+    return (
+      <div className="min-h-screen bg-[#0B1120] text-white flex flex-col justify-between p-5 sm:p-10">
+        <header className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2.5 text-sm font-bold cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" /> Kembali
+          </button>
+          <span className="px-3.5 py-1.5 rounded-xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-xl border-2 border-[#111827]">
+            HAH?! TV
+          </span>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center py-8">
+          <form
+            onSubmit={handleSubmitCode}
+            className="w-full max-w-lg rounded-3xl bg-white/5 border-2 border-white/15 p-7 sm:p-10 text-center space-y-6 shadow-2xl"
+          >
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#2563EB] text-[#FACC15] border-2 border-white/20 flex items-center justify-center">
+              <Tv className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="font-display font-extrabold text-3xl sm:text-4xl">
+                Layar TV Tanpa Login
+              </h1>
+              <p className="text-sm sm:text-base text-slate-300">
+                Masukkan <strong>kode room 6 karakter</strong> dari pemilik room untuk menonton pertandingan Duel, Room Party, atau <strong>Mode Keluarga</strong> langsung di TV.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <input
+                type="text"
+                inputMode="text"
+                maxLength={6}
+                autoFocus
+                placeholder="ABC123"
+                value={codeInput}
+                onChange={(e) => {
+                  setCodeInput(normalizeRoomCode(e.target.value));
+                  setCodeError(null);
+                }}
+                aria-label="Kode Room TV"
+                className="w-full rounded-2xl bg-slate-900 border-2 border-white/25 focus:border-[#FACC15] focus:outline-none px-4 py-4 text-center font-display font-extrabold text-3xl sm:text-4xl tracking-[0.28em] text-[#FACC15] uppercase"
+              />
+              {codeError && (
+                <p className="text-xs font-bold text-rose-400">{codeError}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-base px-6 py-4 hover:opacity-95 cursor-pointer"
+            >
+              <KeyRound className="w-5 h-5" /> Buka Siaran Room
+            </button>
+
+            <p className="text-xs text-slate-400">
+              Tidak perlu akun Google · Mode penonton read-only yang aman untuk Smart TV & proyektor.
+            </p>
+          </form>
+        </main>
+
+        <footer className="text-center text-xs text-slate-500">
+          HAH?! THINK. GUESS. WHAT?! · TV Mode
+        </footer>
+      </div>
+    );
+  }
+
+  // --- FAMILY MODE TV STAGE (IF CODE BELONGS TO family_rooms) ---
+  if (familyRoom) {
+    const voteStats = familyRoom.buzzerWinnerId
+      ? tallyVotes(familyVotes, familyRoom.buzzerWinnerId, familyRoom.currentIndex)
+      : { yes: 0, no: 0, total: 0, verdict: 'tie' as const };
+    const roundAnswers = familyAnswers.filter((a) => a.roundIndex === familyRoom.currentIndex);
+    const roundLabel =
+      familyRoom.currentRoundMode === 'buzzer'
+        ? '🔔 Tombol Bel (Jawab Lisan + Voting)'
+        : familyRoom.currentRoundMode === 'typing'
+          ? '⌨️ Jawab dengan Ngetik'
+          : '🅰️ Pilihan Ganda';
+
+    return (
+      <div
+        ref={containerRef}
+        className="min-h-screen bg-[#0B1120] text-white flex flex-col justify-between p-4 sm:p-8 select-none"
+      >
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Kembali"
+              className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 inline-flex items-center justify-center cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <span className="px-3 py-1 rounded-xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-xl border-2 border-[#111827]">
+              HAH?!
+            </span>
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#FF5C8A] flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 animate-pulse" />
+                MODE KELUARGA · KODE {familyRoom.code}
+              </p>
+              <h1 className="font-display font-extrabold text-xl sm:text-3xl leading-tight">
+                {familyRoom.title}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCode('');
+                setCodeInput('');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4" /> Ganti Kode
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQr((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" /> QR HP
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:opacity-90 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              {isFullscreen ? 'Keluar' : 'Fullscreen'}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 py-6 items-stretch">
+          {familyRoom.phase === 'waiting' ? (
+            <div className="lg:col-span-12 flex flex-col items-center justify-center text-center space-y-6">
+              <div className="p-4 rounded-3xl bg-white border-4 border-[#FACC15]">
+                <QRCodeSVG
+                  value={`${window.location.origin}/family/${familyRoom.code}`}
+                  size={190}
+                  level="M"
+                />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold uppercase tracking-widest text-[#FACC15]">
+                  Scan dari HP atau buka /family
+                </p>
+                <p className="font-display font-extrabold text-5xl sm:text-7xl tracking-[0.22em]">
+                  {familyRoom.code}
+                </p>
+              </div>
+              <p className="text-sm sm:text-base text-slate-300 flex items-center gap-2">
+                <Users className="w-5 h-5 text-[#FACC15]" /> {sortedFamily.length} pemain sudah bergabung
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 max-w-2xl">
+                {sortedFamily.map((p) => (
+                  <span
+                    key={p.id}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/10 border border-white/15 font-bold"
+                  >
+                    <AvatarBadge avatarId={p.avatarId} size="sm" />
+                    {p.displayName}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : familyRoom.phase === 'finished' ? (
+            <div className="lg:col-span-12 flex flex-col items-center justify-center text-center space-y-6">
+              <Crown className="w-24 h-24 text-[#FACC15]" />
+              <h2 className="font-display font-extrabold text-4xl sm:text-6xl">
+                Juara Keluarga: {sortedFamily[0]?.displayName || '—'}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-4xl">
+                {sortedFamily.slice(0, 3).map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className={`rounded-3xl p-6 border-2 ${
+                      idx === 0
+                        ? 'bg-[#FACC15] text-[#111827] border-white scale-105'
+                        : 'bg-white/10 border-white/20'
+                    }`}
+                  >
+                    <Trophy className="w-8 h-8 mx-auto mb-2" />
+                    <p className="text-xs font-extrabold uppercase">Peringkat #{idx + 1}</p>
+                    <p className="font-display font-extrabold text-2xl mt-1 truncate">{p.displayName}</p>
+                    <p className="font-display font-extrabold text-4xl mt-2">{p.score}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="lg:col-span-8 flex flex-col justify-between rounded-3xl bg-gradient-to-br from-slate-900 to-[#111827] border-2 border-white/15 p-6 sm:p-8 space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FACC15]">
+                    Soal {familyRoom.currentIndex + 1} / {familyRoom.questionCount} · {roundLabel}
+                  </span>
+                  <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-[#2563EB] text-white font-display font-extrabold text-xl sm:text-2xl">
+                    <Clock className="w-5 h-5" />
+                    {familyRoom.durationSec > 0 ? `${remainingFamilySec}d` : '∞'}
+                  </span>
+                </div>
+
+                <div className="text-center space-y-4">
+                  {currentFamilyQuestion?.flagIso && (
+                    <div className="flex justify-center">
+                      <FlagIcon iso={currentFamilyQuestion.flagIso} size="xl" />
+                    </div>
+                  )}
+                  <h2 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl leading-tight">
+                    {currentFamilyQuestion?.question || 'Memuat pertanyaan…'}
+                  </h2>
+                </div>
+
+                {(familyRoom.phase === 'buzzed' || familyRoom.phase === 'voting') &&
+                  familyRoom.buzzerWinnerName && (
+                    <div className="rounded-3xl bg-[#FACC15] text-[#111827] p-5 text-center space-y-2 border-4 border-white">
+                      <p className="text-xs font-extrabold uppercase tracking-widest flex items-center justify-center gap-2">
+                        <BellRing className="w-4 h-4 animate-bounce" /> PALING CEPAT MENEKAN BEL!
+                      </p>
+                      <p className="font-display font-extrabold text-3xl sm:text-5xl">
+                        {familyRoom.buzzerWinnerName}
+                      </p>
+                      <p className="text-sm font-bold">
+                        Silakan jawab lisan sekarang — pemain lain vote Betul / Salah di HP!
+                      </p>
+                      {voteStats.total > 0 && (
+                        <div className="flex items-center justify-center gap-6 pt-2 text-lg font-extrabold">
+                          <span className="inline-flex items-center gap-1.5 text-emerald-800">
+                            <ThumbsUp className="w-5 h-5" /> {voteStats.yes}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-rose-800">
+                            <ThumbsDown className="w-5 h-5" /> {voteStats.no}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                {familyRoom.phase === 'reveal' && currentFamilyQuestion && (
+                  <div className="rounded-3xl bg-emerald-500/20 border-2 border-emerald-400 p-5 text-center space-y-2">
+                    <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-300">
+                      Jawaban Benar
+                    </p>
+                    <p className="font-display font-extrabold text-2xl sm:text-4xl text-white">
+                      {currentFamilyQuestion.options[currentFamilyQuestion.correctIndex]}
+                    </p>
+                    <p className="text-sm text-emerald-100">{currentFamilyQuestion.explanation}</p>
+                    {familyRoom.revealSummary && (
+                      <p className="text-xs font-bold text-[#FACC15] pt-1">{familyRoom.revealSummary}</p>
+                    )}
+                  </div>
+                )}
+
+                {familyRoom.currentRoundMode === 'mcq' &&
+                  familyRoom.showOptionsOnTv &&
+                  currentFamilyQuestion &&
+                  familyRoom.phase !== 'reveal' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {currentFamilyQuestion.options.map((opt, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-2xl bg-white/10 border-2 border-white/20 px-5 py-4 flex items-center gap-3 text-lg sm:text-xl font-bold"
+                        >
+                          <span className="w-9 h-9 rounded-xl bg-[#FACC15] text-[#111827] font-display font-extrabold inline-flex items-center justify-center shrink-0">
+                            {OPTION_LETTERS[idx]}
+                          </span>
+                          <span className="truncate">{opt}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                {familyRoom.currentRoundMode === 'typing' && roundAnswers.length > 0 && (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {roundAnswers.map((a) => (
+                      <span
+                        key={a.playerId}
+                        className="px-3.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs sm:text-sm font-bold"
+                      >
+                        {a.displayName}: {familyRoom.phase === 'reveal' ? `"${a.typedText}"` : 'Sudah kirim ✓'}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-4 rounded-3xl bg-white/5 border-2 border-white/15 p-5 space-y-3">
+                <p className="font-display font-extrabold text-lg text-[#FACC15] flex items-center gap-2">
+                  <Trophy className="w-5 h-5" /> Skor Keluarga
+                </p>
+                <div className="space-y-2.5">
+                  {sortedFamily.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className={`rounded-2xl px-4 py-3 flex items-center gap-3 border ${
+                        idx === 0
+                          ? 'bg-[#2563EB]/30 border-[#FACC15]'
+                          : 'bg-white/5 border-white/10'
+                      }`}
+                    >
+                      <span className="font-display font-extrabold text-xl w-7 text-center text-[#FACC15]">
+                        {idx + 1}
+                      </span>
+                      <AvatarBadge avatarId={p.avatarId} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-extrabold text-base truncate">{p.displayName}</p>
+                        <p className="text-xs text-slate-400">{p.correctCount} benar</p>
+                      </div>
+                      <span className="font-display font-extrabold text-2xl">{p.score}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </main>
+
+        <footer className="flex items-center justify-between text-xs text-slate-500 border-t border-white/10 pt-3">
+          <span>HAH?! TV MODE · Mode Keluarga (Tanpa Login)</span>
+          <span>Room #{familyRoom.code}</span>
+        </footer>
+
+        {showQr && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div className="bg-white text-[#111827] rounded-3xl p-6 text-center space-y-4 max-w-xs w-full">
+              <h3 className="font-display font-extrabold text-lg">Gabung dari HP Keluarga</h3>
+              <div className="inline-block p-3 rounded-2xl border-2 border-[#111827]">
+                <QRCodeSVG value={`${window.location.origin}/family/${familyRoom.code}`} size={200} level="M" />
+              </div>
+              <p className="font-display font-extrabold text-2xl tracking-[0.2em]">{familyRoom.code}</p>
+              <button
+                type="button"
+                onClick={() => setShowQr(false)}
+                className="w-full py-2.5 rounded-xl bg-[#111827] text-white font-bold text-sm cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // --- STANDARD MULTIPLAYER TV BROADCAST STAGE (DUEL / ROOM PARTY) ---
   return (
     <div
       ref={containerRef}
@@ -121,36 +608,46 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
           <div>
             <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#FACC15] flex items-center gap-1.5">
               <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
-              {session?.active ? 'LIVE TV MODE · SPECTATOR (READ-ONLY)' : 'HAH?! TV MODE'}
+              {session?.active ? 'LIVE TV MODE · TANPA LOGIN (READ-ONLY)' : `HAH?! TV MODE · #${activeCode}`}
             </p>
             <h1 className="font-display font-extrabold text-xl sm:text-3xl leading-tight">
-              {session?.title || `Pertandingan #${normalizedId}`}
+              {session?.title || `Pertandingan #${activeCode}`}
             </h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-sm font-bold">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveCode('');
+              setCodeInput('');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer"
+          >
+            <KeyRound className="w-4 h-4" /> Ganti Kode
+          </button>
+          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-xs sm:text-sm font-bold">
             <Eye className="w-4 h-4 text-[#FACC15]" /> {viewerCount} Penonton
           </span>
           <button
             type="button"
             onClick={() => setShowQr((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer"
           >
             <QrCode className="w-4 h-4" /> QR
           </button>
           <button
             type="button"
             onClick={handleCast}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer"
           >
             <Cast className="w-4 h-4" /> Cast
           </button>
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:opacity-90 text-sm font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:opacity-90 text-xs sm:text-sm font-bold cursor-pointer"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             {isFullscreen ? 'Keluar' : 'Fullscreen'}
@@ -172,10 +669,20 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
         {!session ? (
           <div className="lg:col-span-12 flex flex-col items-center justify-center text-center space-y-4">
             <Tv className="w-20 h-20 text-slate-600" />
-            <h2 className="font-display font-extrabold text-3xl">Menunggu Siaran Room #{normalizedId}</h2>
+            <h2 className="font-display font-extrabold text-3xl">Menunggu Siaran Room #{activeCode}</h2>
             <p className="text-base text-slate-400 max-w-xl">
-              Pastikan host sudah mengaktifkan <strong>Watch on TV / Broadcast</strong> dari lobi Room Party, Duel, atau Turnamen.
+              Pastikan pemilik room sudah membuka <strong>TV Mode</strong> di lobi Duel, Room Party, atau membuat room di <strong>Mode Keluarga</strong>.
             </p>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCode('');
+                setCodeInput('');
+              }}
+              className="rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2.5 text-sm font-bold cursor-pointer"
+            >
+              Coba Kode Lain
+            </button>
           </div>
         ) : session.status === 'finished' ? (
           <div className="lg:col-span-12 flex flex-col items-center justify-center text-center space-y-6">
@@ -208,7 +715,6 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
           </div>
         ) : (
           <>
-            {/* Center Match Stage */}
             <div className={`${session.showLeaderboard ? 'lg:col-span-8' : 'lg:col-span-12'} flex flex-col justify-between rounded-3xl bg-gradient-to-br from-slate-900 to-[#111827] border-2 border-white/15 p-6 sm:p-8`}>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-sky-400">
@@ -257,7 +763,6 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
               )}
             </div>
 
-            {/* Right Scoreboard + Optional Chat */}
             {session.showLeaderboard && (
               <div className="lg:col-span-4 flex flex-col gap-4">
                 <div className="rounded-3xl bg-white/5 border-2 border-white/15 p-5 space-y-3 flex-1">
@@ -309,8 +814,8 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({ roomId, 
       </main>
 
       <footer className="flex items-center justify-between text-xs text-slate-500 border-t border-white/10 pt-3">
-        <span>HAH?! TV MODE · Mode Penonton Aman (tidak dapat mengubah skor atau jawaban)</span>
-        <span>Room #{normalizedId}</span>
+        <span>HAH?! TV MODE · Tanpa Login · Mode Penonton Aman</span>
+        <span>Room #{activeCode}</span>
       </footer>
 
       {showQr && (

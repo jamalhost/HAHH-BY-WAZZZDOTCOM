@@ -96,6 +96,7 @@ import { CommunityPage } from './pages/CommunityPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { WatchBroadcastPage } from './pages/WatchBroadcastPage';
+import { FamilyModePage } from './pages/FamilyModePage';
 
 interface ActiveSession {
   key: number;
@@ -125,7 +126,8 @@ export default function App() {
   const [activeEvent, setActiveEvent] = useState<AdminAbuseEvent | null>(null);
   const [incomingCall, setIncomingCall] = useState<VoiceCallRequest | null>(null);
   const [activeCallRoom, setActiveCallRoom] = useState<{ roomId: string; peerName: string } | null>(null);
-  const [watchRoomId, setWatchRoomId] = useState<string>('DEMO01');
+  const [watchRoomId, setWatchRoomId] = useState<string>('');
+  const [familyRoomCode, setFamilyRoomCode] = useState<string>('');
   const [profileModalUid, setProfileModalUid] = useState<string | null>(null);
   const [dmTargetProfile, setDmTargetProfile] = useState<ExtendedUserProfile | null>(null);
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
@@ -374,21 +376,50 @@ export default function App() {
     [allCountries, settings.soundEnabled, showToast]
   );
 
-  const openWatch = useCallback((roomId: string) => {
-    const clean = roomId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'DEMO01';
+  const openWatch = useCallback((roomId = '') => {
+    const clean = roomId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
     setWatchRoomId(clean);
     setRoute('watch');
-    if (window.location.pathname !== `/watch/${clean}`) {
-      window.history.pushState({}, '', `/watch/${clean}`);
+    const targetPath = clean ? `/watch/${clean}` : '/watch';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const openFamily = useCallback((roomCode = '') => {
+    const clean = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    setFamilyRoomCode(clean);
+    setRoute('family');
+    const targetPath = clean ? `/family/${clean}` : '/family';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const syncRouteFromLocation = useCallback(() => {
-    const match = window.location.pathname.match(/^\/watch\/([A-Za-z0-9_-]{4,16})$/i);
-    if (match) {
-      setWatchRoomId(match[1].toUpperCase());
+    const path = window.location.pathname;
+    const watchMatch = path.match(/^\/watch\/([A-Za-z0-9_-]{4,16})$/i);
+    if (watchMatch) {
+      setWatchRoomId(watchMatch[1].toUpperCase());
       setRoute('watch');
+      return true;
+    }
+    if (/^\/watch\/?$/i.test(path)) {
+      setWatchRoomId('');
+      setRoute('watch');
+      return true;
+    }
+    const famMatch = path.match(/^\/family\/([A-Za-z0-9]{4,8})$/i);
+    if (famMatch) {
+      setFamilyRoomCode(famMatch[1].toUpperCase().slice(0, 6));
+      setRoute('family');
+      return true;
+    }
+    if (/^\/family\/?$/i.test(path)) {
+      setFamilyRoomCode('');
+      setRoute('family');
       return true;
     }
     const params = new URLSearchParams(window.location.search);
@@ -435,7 +466,7 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      if (!syncRouteFromLocation() && route === 'watch') {
+      if (!syncRouteFromLocation() && (route === 'watch' || route === 'family')) {
         setRoute('home');
       }
     };
@@ -800,7 +831,10 @@ export default function App() {
 
   const handleNavigate = (nextRoute: PageRoute) => {
     playClickSound(settings.soundEnabled);
-    if (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch/')) {
+    if (
+      (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch')) ||
+      (route === 'family' && nextRoute !== 'family' && window.location.pathname.startsWith('/family'))
+    ) {
       window.history.pushState({}, '', '/');
     }
     setRoute(nextRoute);
@@ -916,6 +950,8 @@ export default function App() {
             onStartGame={(m, c, d, opts) => startGame(m, c, d, opts)}
             onOpenWorld={() => handleNavigate('world')}
             onOpenMultiplayer={handleOpenMultiplayer}
+            onOpenFamily={() => openFamily('')}
+            onOpenWatch={() => openWatch('')}
           />
         )}
 
@@ -1016,7 +1052,24 @@ export default function App() {
         {route === 'watch' && (
           <WatchBroadcastPage
             roomId={watchRoomId}
+            allQuestions={allQuestions}
+            soundEnabled={settings.soundEnabled}
+            onSelectCode={(code) => {
+              setWatchRoomId(code);
+              window.history.replaceState({}, '', `/watch/${code}`);
+            }}
             onExit={() => handleNavigate('home')}
+          />
+        )}
+
+        {route === 'family' && (
+          <FamilyModePage
+            allQuestions={allQuestions}
+            progress={progress}
+            soundEnabled={settings.soundEnabled}
+            initialRoomCode={familyRoomCode}
+            onExit={() => handleNavigate('modes')}
+            onOpenWatch={openWatch}
           />
         )}
 
