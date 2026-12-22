@@ -43,6 +43,7 @@ import { AdminSocialExtensions, SocialAdminTab } from '../components/AdminSocial
 import { AdminWebsiteStats } from '../components/AdminWebsiteStats';
 import { AdminArcadePanel } from '../components/AdminArcadePanel';
 import { AdminLeaderboardPanel } from '../components/AdminLeaderboardPanel';
+import { AdminPlayroomPanel } from '../playroom/components/AdminPlayroomPanel';
 import { Gamepad2, MessageSquare, Mic, Flame, Tv } from 'lucide-react';
 import { WORLD_CONTINENTS } from '../data/worldCountries';
 import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
@@ -108,6 +109,7 @@ type AdminTab =
   | 'logs'
   | 'backup'
   | 'arcade'
+  | 'playroom'
   | SocialAdminTab;
 
 const EMPTY_FORM: Question = {
@@ -566,6 +568,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     Icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'overview', label: 'Ringkasan', Icon: BarChart3 },
+    { id: 'playroom', label: 'Playroom', Icon: Tv },
     { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'events', label: 'Admin Abuse', Icon: Flame },
     { id: 'tournaments', label: 'Turnamen', Icon: Trophy },
@@ -1304,6 +1307,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       )}
 
       {tab === 'arcade' && <AdminArcadePanel onOpenTv={onOpenTv} />}
+      {tab === 'playroom' && <AdminPlayroomPanel />}
 
       {(tab === 'social' ||
         tab === 'chat' ||

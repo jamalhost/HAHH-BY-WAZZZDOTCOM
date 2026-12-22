@@ -42,7 +42,10 @@ export type PageRoute =
   | 'watch'
   | 'family'
   | 'arcade'
-  | 'tv';
+  | 'tv'
+  | 'playroom'
+  | 'playroom_tv'
+  | 'playroom_controller';
 
 export type WorldContinent =
   | 'Asia'

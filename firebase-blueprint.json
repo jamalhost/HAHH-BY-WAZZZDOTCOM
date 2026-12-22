@@ -380,6 +380,22 @@
     "/leaderboard_backups/{backupId}": {
       "schema": { "$ref": "LeaderboardBackup" },
       "description": "Immutable backup snapshots before legacy leaderboard migration."
+    },
+    "/playroom_games/{gameId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-managed enable and maintenance toggles for HAH?! PLAYROOM games."
+    },
+    "/playroom_match_results/{matchId}": {
+      "schema": { "type": "object" },
+      "description": "Immutable match result snapshots from HAH?! PLAYROOM (up to 8 players)."
+    },
+    "/playroom_player_statistics/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Player statistics and separate per-game ELO ratings for HAH?! PLAYROOM."
+    },
+    "/playroom_reports/{reportId}": {
+      "schema": { "type": "object" },
+      "description": "Player and room reports submitted from HAH?! PLAYROOM."
     }
   }
 }

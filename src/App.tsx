@@ -102,6 +102,10 @@ import { WatchBroadcastPage } from './pages/WatchBroadcastPage';
 import { FamilyModePage } from './pages/FamilyModePage';
 import { ArcadeHubPage } from './pages/ArcadeHubPage';
 import { ArcadeTvPage } from './pages/ArcadeTvPage';
+import { PlayroomDashboardPage } from './playroom/pages/PlayroomDashboardPage';
+import { PlayroomTvPage } from './playroom/pages/PlayroomTvPage';
+import { PlayroomControllerPage } from './playroom/pages/PlayroomControllerPage';
+import type { PlayroomConnectionMode, PlayroomGameId } from './playroom/types/playroom';
 
 interface ActiveSession {
   key: number;
@@ -134,6 +138,10 @@ export default function App() {
   const [watchRoomId, setWatchRoomId] = useState<string>('');
   const [tvBroadcastId, setTvBroadcastId] = useState<string>('');
   const [familyRoomCode, setFamilyRoomCode] = useState<string>('');
+  const [playroomRoomCode, setPlayroomRoomCode] = useState<string>('');
+  const [playroomInitialGame, setPlayroomInitialGame] = useState<PlayroomGameId>('snake');
+  const [playroomConnMode, setPlayroomConnMode] = useState<PlayroomConnectionMode>('online');
+  const [playroomSpectate, setPlayroomSpectate] = useState(false);
   const [profileModalUid, setProfileModalUid] = useState<string | null>(null);
   const [dmTargetProfile, setDmTargetProfile] = useState<ExtendedUserProfile | null>(null);
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
@@ -416,8 +424,59 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
+  const openPlayroomTv = useCallback(
+    (roomCode = '', gameId: PlayroomGameId = 'snake', mode: PlayroomConnectionMode = 'online') => {
+      const clean = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      setPlayroomRoomCode(clean);
+      setPlayroomInitialGame(gameId);
+      setPlayroomConnMode(mode);
+      setRoute('playroom_tv');
+      const targetPath = clean ? `/playroom/tv/${clean}` : '/playroom/tv';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    []
+  );
+
+  const openPlayroomController = useCallback((roomCode: string, spectate = false) => {
+    const clean = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    setPlayroomRoomCode(clean);
+    setPlayroomSpectate(spectate);
+    setRoute('playroom_controller');
+    const targetPath = `/playroom/controller/${clean}${spectate ? '?spectate=1' : ''}`;
+    if (window.location.pathname + window.location.search !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const syncRouteFromLocation = useCallback(() => {
     const path = window.location.pathname;
+    const params = new URLSearchParams(window.location.search);
+    const prCtrlMatch = path.match(/^\/playroom\/controller\/([A-Za-z0-9]{4,10})$/i);
+    if (prCtrlMatch) {
+      setPlayroomRoomCode(prCtrlMatch[1].toUpperCase());
+      setPlayroomSpectate(params.get('spectate') === '1');
+      setRoute('playroom_controller');
+      return true;
+    }
+    const prTvMatch = path.match(/^\/playroom\/tv\/([A-Za-z0-9]{4,10})$/i);
+    if (prTvMatch) {
+      setPlayroomRoomCode(prTvMatch[1].toUpperCase());
+      setRoute('playroom_tv');
+      return true;
+    }
+    if (/^\/playroom\/tv\/?$/i.test(path)) {
+      setPlayroomRoomCode('');
+      setRoute('playroom_tv');
+      return true;
+    }
+    if (/^\/playroom\/?$/i.test(path)) {
+      setRoute('playroom');
+      return true;
+    }
     const tvWatchMatch = path.match(/^\/tv\/watch\/([A-Za-z0-9_-]{4,16})$/i);
     if (tvWatchMatch) {
       setTvBroadcastId(tvWatchMatch[1].toUpperCase());
@@ -455,7 +514,6 @@ export default function App() {
       setRoute('family');
       return true;
     }
-    const params = new URLSearchParams(window.location.search);
     const watchParam = params.get('watch');
     if (watchParam) {
       const clean = watchParam.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
@@ -514,7 +572,13 @@ export default function App() {
     const onPopState = () => {
       if (
         !syncRouteFromLocation() &&
-        (route === 'watch' || route === 'family' || route === 'arcade' || route === 'tv')
+        (route === 'watch' ||
+          route === 'family' ||
+          route === 'arcade' ||
+          route === 'tv' ||
+          route === 'playroom' ||
+          route === 'playroom_tv' ||
+          route === 'playroom_controller')
       ) {
         setRoute('home');
       }
@@ -917,6 +981,8 @@ export default function App() {
     playClickSound(settings.soundEnabled);
     if (nextRoute === 'arcade' && window.location.pathname !== '/arcade') {
       window.history.pushState({}, '', '/arcade');
+    } else if (nextRoute === 'playroom' && window.location.pathname !== '/playroom') {
+      window.history.pushState({}, '', '/playroom');
     } else if (nextRoute === 'tv') {
       openTv('');
       return;
@@ -924,6 +990,9 @@ export default function App() {
       (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch')) ||
       (route === 'family' && nextRoute !== 'family' && window.location.pathname.startsWith('/family')) ||
       (route === 'arcade' && nextRoute !== 'arcade' && window.location.pathname.startsWith('/arcade')) ||
+      (route === 'playroom' && nextRoute !== 'playroom' && window.location.pathname.startsWith('/playroom')) ||
+      (route === 'playroom_tv' && window.location.pathname.startsWith('/playroom')) ||
+      (route === 'playroom_controller' && window.location.pathname.startsWith('/playroom')) ||
       (route === 'tv' && window.location.pathname.startsWith('/tv'))
     ) {
       window.history.pushState({}, '', '/');
@@ -1185,6 +1254,49 @@ export default function App() {
             onSelectBroadcast={(id) => openTv(id)}
             onExit={() => handleNavigate('home')}
             onOpenArcade={() => handleNavigate('arcade')}
+          />
+        )}
+
+        {route === 'playroom' && (
+          <PlayroomDashboardPage
+            displayName={progress.displayName}
+            avatarId={progress.avatarId}
+            userUid={user?.uid}
+            onOpenTv={(code, gId, mode) => openPlayroomTv(code || '', gId || 'snake', mode || 'online')}
+            onOpenController={(code) => openPlayroomController(code, false)}
+            onOpenArcade={() => handleNavigate('arcade')}
+            onOpenDailyQuiz={() => startGame('daily', 'semua', 'semua')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'playroom_tv' && (
+          <PlayroomTvPage
+            initialRoomCode={playroomRoomCode}
+            initialGameId={playroomInitialGame}
+            initialConnectionMode={playroomConnMode}
+            soundEnabled={settings.soundEnabled}
+            onToggleSound={() =>
+              setSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+            }
+            onRoomCodeReady={(code) => {
+              setPlayroomRoomCode(code);
+              window.history.replaceState({}, '', `/playroom/tv/${code}`);
+            }}
+            onExit={() => handleNavigate('playroom')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'playroom_controller' && (
+          <PlayroomControllerPage
+            roomCode={playroomRoomCode}
+            spectateMode={playroomSpectate}
+            defaultDisplayName={progress.displayName}
+            defaultAvatarId={progress.avatarId}
+            userUid={user?.uid}
+            onExit={() => handleNavigate('playroom')}
+            onShowToast={showToast}
           />
         )}
 

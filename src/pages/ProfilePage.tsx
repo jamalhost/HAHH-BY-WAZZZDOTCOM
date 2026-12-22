@@ -27,6 +27,11 @@ import {
 } from '../lib/socialService';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
+import {
+  fetchPlayroomPlayerStats,
+  PlayroomPlayerStatsDoc,
+} from '../playroom/services/playroomFirestoreService';
+import { PLAYROOM_GAMES_BY_ID } from '../playroom/catalog';
 
 interface ProfilePageProps {
   progress: PlayerProgress;
@@ -76,10 +81,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [confirmDeleteAcct, setConfirmDeleteAcct] = useState(false);
+  const [playroomStats, setPlayroomStats] = useState<PlayroomPlayerStatsDoc | null>(null);
 
   React.useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setPlayroomStats(null);
+      return;
+    }
     fetchProfilePhoto(user.uid).then(setPhotoUrl);
+    fetchPlayroomPlayerStats(user.uid).then(setPlayroomStats);
   }, [user]);
 
   React.useEffect(() => {
@@ -271,6 +281,74 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             {progress.dailyStreak} hari
           </p>
         </div>
+      </section>
+
+      {/* Playroom Stats Card */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Statistik HAH?! PLAYROOM
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Rating terpisah per game untuk mode multiplayer TV + HP.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('playroom')}
+            className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-bold cursor-pointer"
+          >
+            Buka Playroom
+          </button>
+        </div>
+
+        {playroomStats ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
+                <p className="text-slate-500">Total Match</p>
+                <p className="font-display font-extrabold text-xl tabular-nums">{playroomStats.totalMatches}</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
+                <p className="text-slate-500">Kemenangan</p>
+                <p className="font-display font-extrabold text-xl text-emerald-600 tabular-nums">{playroomStats.totalWins}</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
+                <p className="text-slate-500">Skor Terbaik</p>
+                <p className="font-display font-extrabold text-xl text-[#2563EB] tabular-nums">{playroomStats.bestScore}</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
+                <p className="text-slate-500">Game Favorit</p>
+                <p className="font-display font-extrabold text-sm truncate mt-1">
+                  {playroomStats.favoriteGameId
+                    ? PLAYROOM_GAMES_BY_ID[playroomStats.favoriteGameId]?.name || playroomStats.favoriteGameId
+                    : '-'}
+                </p>
+              </div>
+            </div>
+
+            {Object.keys(playroomStats.ratingsByGame || {}).length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(playroomStats.ratingsByGame).map(([gId, rating]) => (
+                  <span
+                    key={gId}
+                    className="px-3 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-xs font-bold text-[#2563EB] dark:text-[#60A5FA] tabular-nums"
+                  >
+                    {PLAYROOM_GAMES_BY_ID[gId as keyof typeof PLAYROOM_GAMES_BY_ID]?.name || gId}:{' '}
+                    {rating} ELO
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {user
+              ? 'Belum ada pertandingan Playroom yang tercatat. Main bareng teman di layar TV untuk mulai mencatat statistik & rating!'
+              : 'Masuk dengan akun Google untuk menyimpan statistik & rating Playroom lintas perangkat.'}
+          </p>
+        )}
       </section>
 
       {/* Score Progression Chart (Recharts) */}

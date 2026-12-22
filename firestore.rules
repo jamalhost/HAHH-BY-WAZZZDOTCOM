@@ -1081,5 +1081,55 @@ service cloud.firestore {
         && incoming().createdAtMs is int;
       allow update, delete: if false;
     }
+
+    // 43. HAH?! PLAYROOM — Game Enable / Maintenance Settings (Public read, Admin write)
+    match /playroom_games/{gameId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(gameId) && isAdmin()
+        && incoming().gameId == gameId
+        && incoming().enabled is bool
+        && incoming().maintenance is bool
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(gameId) && isSuperAdmin();
+    }
+
+    // 44. HAH?! PLAYROOM — Match Results Snapshots (Immutable, Idempotent by matchId)
+    match /playroom_match_results/{matchId} {
+      allow get, list: if true;
+      allow create: if isValidId(matchId) && isVerifiedUser()
+        && incoming().matchId == matchId
+        && incoming().roomCode is string && incoming().roomCode.size() >= 4 && incoming().roomCode.size() <= 10
+        && incoming().gameId is string && incoming().gameId.size() >= 1 && incoming().gameId.size() <= 24
+        && incoming().recordedByUid == request.auth.uid
+        && incoming().rankings is list && incoming().rankings.size() >= 1 && incoming().rankings.size() <= 8
+        && incoming().finishedAtMs is int;
+      allow update: if false;
+      allow delete: if isValidId(matchId) && isSuperAdmin();
+    }
+
+    // 45. HAH?! PLAYROOM — Per-Player Stats & Separate Per-Game Ratings
+    match /playroom_player_statistics/{userId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin())
+        && incoming().uid == userId
+        && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 32
+        && incoming().totalMatches is int && incoming().totalMatches >= 0
+        && incoming().totalWins is int && incoming().totalWins >= 0
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 46. HAH?! PLAYROOM — Player / Room Reports
+    match /playroom_reports/{reportId} {
+      allow get, list: if isModerator() || isAdmin() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isValidId(reportId) && isVerifiedUser()
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().details is string && incoming().details.size() <= 400
+        && incoming().createdAtMs is int;
+      allow update: if isValidId(reportId) && (isModerator() || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
   }
 }
