@@ -4,13 +4,16 @@ import {
   ArrowRight,
   Bookmark,
   Calendar,
+  Film,
   Flame,
+  Gamepad2,
   Globe,
   HelpCircle,
   Megaphone,
   Play,
   Sparkles,
   Trophy,
+  Tv,
   Zap,
 } from 'lucide-react';
 import {
@@ -39,6 +42,7 @@ interface HomePageProps {
   ) => void;
   onNavigate: (route: PageRoute) => void;
   onOpenTutorial?: () => void;
+  onOpenIntro?: () => void;
   challengeBannerScore?: number | null;
 }
 
@@ -56,6 +60,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onStartGame,
   onNavigate,
   onOpenTutorial,
+  onOpenIntro,
   challengeBannerScore,
 }) => {
   const levelInfo = computeLevelFromXp(progress.xp);
@@ -160,6 +165,16 @@ export const HomePage: React.FC<HomePageProps> = ({
                   Cara Main
                 </button>
               )}
+              {onOpenIntro && (
+                <button
+                  type="button"
+                  onClick={onOpenIntro}
+                  className="inline-flex items-center gap-1 text-[#FF5C8A] font-semibold hover:underline cursor-pointer"
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  Video Opening
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -235,6 +250,48 @@ export const HomePage: React.FC<HomePageProps> = ({
           ))}
         </section>
       )}
+
+      {/* HAH?! ARCADE & TV Launch Banner */}
+      <section className="rounded-3xl bg-[#111827] text-white border-2 border-[#111827] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 relative overflow-hidden hah-card-shadow-dark">
+        <div
+          aria-hidden="true"
+          className="absolute -right-12 -top-12 w-40 h-40 rounded-full bg-[#A855F7]/30 pointer-events-none"
+        />
+        <div className="relative z-10 flex items-start sm:items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-white flex items-center justify-center shrink-0">
+            <Gamepad2 className="w-6 h-6" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold tracking-[0.18em] text-[#FACC15]">
+              BARU · PLAY. COMPETE. HAVE FUN.
+            </p>
+            <h2 className="font-display font-extrabold text-lg sm:text-xl leading-tight">
+              HAH?! ARCADE — 14 Mini-Game & HAH?! TV
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+              Main Catur AI Expert, Duel XO, Connect, Checkers, Sudoku, 2048, dan tonton live di layar Smart TV.
+            </p>
+          </div>
+        </div>
+        <div className="relative z-10 flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('arcade')}
+            className="inline-flex items-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-5 py-2.5 border-2 border-[#111827] cursor-pointer"
+          >
+            <Gamepad2 className="w-4 h-4" />
+            Buka Arcade
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('tv')}
+            className="inline-flex items-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm px-4 py-2.5 border border-white/20 cursor-pointer"
+          >
+            <Tv className="w-4 h-4 text-[#FACC15]" />
+            HAH?! TV
+          </button>
+        </div>
+      </section>
 
       {/* Featured Modes Preview */}
       <section className="space-y-4">

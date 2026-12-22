@@ -20,38 +20,78 @@ export function buildWorldChallengeQuestions(
   pool: WorldCountry[],
   config: WorldSessionConfig
 ): Question[] {
-  const activeAll = pool.filter((c) => c.active !== false);
-  const filtered = filterCountries(activeAll, config.region, config.difficulty);
-  // Fall back to continent-only if difficulty slice is smaller than requested count
-  const candidates =
-    filtered.length >= Math.min(config.count, 5)
-      ? filtered
-      : filterCountries(activeAll, config.region, 'semua');
+  const activeAll = pool.filter((c) => c.active !== false && /^[a-z]{2}$/i.test(c.iso));
+  if (activeAll.length === 0) return [];
 
-  const chosen = shuffleWithRng(candidates).slice(0, Math.min(config.count, candidates.length));
+  const exactFiltered = filterCountries(activeAll, config.region, config.difficulty);
+  const continentPool = filterCountries(activeAll, config.region, 'semua');
+
+  // Build ordered unique country list up to config.count:
+  // 1) exact region + difficulty, 2) backfill from same continent, 3) do not duplicate countries
+  const chosen: WorldCountry[] = [];
+  const usedIso = new Set<string>();
+  const addFrom = (source: WorldCountry[]) => {
+    for (const c of shuffleWithRng(source)) {
+      if (chosen.length >= config.count) break;
+      const key = c.iso.toLowerCase();
+      if (!usedIso.has(key)) {
+        usedIso.add(key);
+        chosen.push(c);
+      }
+    }
+  };
+
+  addFrom(exactFiltered);
+  if (chosen.length < config.count) {
+    addFrom(continentPool);
+  }
+  if (chosen.length < config.count && config.region === 'semua') {
+    addFrom(activeAll);
+  }
 
   return chosen.map((country, idx) => {
+    const iso = country.iso.toLowerCase();
     const isFlagMode =
       config.kind === 'flag' ? true : config.kind === 'capital' ? false : idx % 2 === 0;
 
-    // Prefer distractors from same continent when available for fairer gameplay
-    const sameContinent = activeAll.filter(
-      (c) => c.iso !== country.iso && c.continent === country.continent
-    );
-    const distractorPool =
-      sameContinent.length >= 3
-        ? sameContinent
-        : activeAll.filter((c) => c.iso !== country.iso);
+    const getLabel = (c: WorldCountry) => (isFlagMode ? c.name : c.capital).trim();
+    const correctLabel = getLabel(country);
 
-    const distractors = shuffleWithRng(distractorPool).slice(0, 3);
+    // Prefer distractors from same continent when available, guaranteeing 4 distinct option labels
+    const sameContinent = activeAll.filter(
+      (c) => c.iso.toLowerCase() !== iso && c.continent === country.continent
+    );
+    const otherContinent = activeAll.filter(
+      (c) => c.iso.toLowerCase() !== iso && c.continent !== country.continent
+    );
+
+    const distractors: WorldCountry[] = [];
+    const usedLabels = new Set<string>([correctLabel.toLowerCase()]);
+
+    const pickDistractors = (source: WorldCountry[]) => {
+      for (const candidate of shuffleWithRng(source)) {
+        if (distractors.length >= 3) break;
+        const lbl = getLabel(candidate).toLowerCase();
+        if (lbl && !usedLabels.has(lbl)) {
+          usedLabels.add(lbl);
+          distractors.push(candidate);
+        }
+      }
+    };
+
+    pickDistractors(sameContinent);
+    if (distractors.length < 3) {
+      pickDistractors(otherContinent);
+    }
+
     const rawOptions = shuffleWithRng([country, ...distractors]);
-    const correctIndex = rawOptions.findIndex((c) => c.iso === country.iso) as 0 | 1 | 2 | 3;
+    const correctIndex = rawOptions.findIndex((c) => c.iso.toLowerCase() === iso) as 0 | 1 | 2 | 3;
 
     const timeLimit = country.difficulty === 'mudah' ? 12 : country.difficulty === 'sedang' ? 14 : 16;
 
     if (isFlagMode) {
       return {
-        id: `world-flag-${country.iso}-${idx}`,
+        id: `world-flag-${iso}-${idx}`,
         question: 'Bendera negara manakah ini?',
         options: rawOptions.map((c) => c.name) as [string, string, string, string],
         correctIndex,
@@ -59,13 +99,13 @@ export function buildWorldChallengeQuestions(
         category: 'sejarah',
         difficulty: country.difficulty,
         timeLimit,
-        flagIso: country.iso,
+        flagIso: iso,
         tags: ['world', 'flag', country.continent],
       };
     }
 
     return {
-      id: `world-cap-${country.iso}-${idx}`,
+      id: `world-cap-${iso}-${idx}`,
       question: `Apa ibu kota negara ${country.name}?`,
       options: rawOptions.map((c) => c.capital) as [string, string, string, string],
       correctIndex,
@@ -73,7 +113,7 @@ export function buildWorldChallengeQuestions(
       category: 'sejarah',
       difficulty: country.difficulty,
       timeLimit,
-      flagIso: country.iso,
+      flagIso: iso,
       tags: ['world', 'capital', country.continent],
     };
   });

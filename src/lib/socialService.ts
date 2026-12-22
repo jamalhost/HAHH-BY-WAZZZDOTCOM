@@ -134,22 +134,45 @@ export async function setOnlinePresence(uid: string, isOnline: boolean): Promise
 
 export async function searchProfiles(term: string, maxResults = 20): Promise<ExtendedUserProfile[]> {
   try {
-    const q = query(collection(db, 'user_profiles'), limit(60));
-    const snap = await getDocs(q);
     const norm = term.trim().toLowerCase().replace(/^@/, '');
-    const list = snap.docs.map((d) => d.data() as ExtendedUserProfile);
-    if (!norm) {
-      return list.filter((p) => p.profilePrivacy !== 'private').slice(0, maxResults);
+    const results = new Map<string, ExtendedUserProfile>();
+
+    // Exact 6-char friend code query first so users beyond the first 60 docs are still found
+    if (/^[a-z0-9]{6}$/.test(norm)) {
+      try {
+        const codeSnap = await getDocs(
+          query(
+            collection(db, 'user_profiles'),
+            where('friendCode', '==', norm.toUpperCase()),
+            limit(5)
+          )
+        );
+        for (const d of codeSnap.docs) {
+          const p = d.data() as ExtendedUserProfile;
+          if (p.profilePrivacy !== 'private') {
+            results.set(p.uid, p);
+          }
+        }
+      } catch {
+        // Fallback to bounded scan below
+      }
     }
-    return list
-      .filter(
-        (p) =>
-          p.profilePrivacy !== 'private' &&
-          (p.username?.toLowerCase().includes(norm) ||
-            p.displayName?.toLowerCase().includes(norm) ||
-            p.friendCode?.toLowerCase() === norm)
-      )
-      .slice(0, maxResults);
+
+    const q = query(collection(db, 'user_profiles'), limit(100));
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      const p = d.data() as ExtendedUserProfile;
+      if (p.profilePrivacy === 'private') continue;
+      if (
+        !norm ||
+        p.username?.toLowerCase().includes(norm) ||
+        p.displayName?.toLowerCase().includes(norm) ||
+        p.friendCode?.toLowerCase() === norm
+      ) {
+        results.set(p.uid, p);
+      }
+    }
+    return Array.from(results.values()).slice(0, maxResults);
   } catch {
     return [];
   }
@@ -181,21 +204,19 @@ export async function uploadProfilePhoto(
     updatedAt: serverTimestamp(),
   });
   photoCache.set(uid, dataUrl);
-  await setDoc(
-    doc(db, 'user_profiles', uid),
-    { uid, hasCustomPhoto: true, updatedAt: serverTimestamp() },
-    { merge: true }
-  ).catch(() => {});
+  await updateDoc(doc(db, 'user_profiles', uid), {
+    hasCustomPhoto: true,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
 }
 
 export async function deleteProfilePhoto(uid: string): Promise<void> {
   await deleteDoc(doc(db, 'profile_photos', uid));
   photoCache.set(uid, null);
-  await setDoc(
-    doc(db, 'user_profiles', uid),
-    { uid, hasCustomPhoto: false, updatedAt: serverTimestamp() },
-    { merge: true }
-  ).catch(() => {});
+  await updateDoc(doc(db, 'user_profiles', uid), {
+    hasCustomPhoto: false,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
 }
 
 export async function fetchProfilePhoto(uid: string, skipCache = false): Promise<string | null> {

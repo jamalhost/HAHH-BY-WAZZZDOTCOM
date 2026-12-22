@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -14,6 +15,8 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import type { FullWebsiteStats } from '../game/adminStats';
+import type { ExtendedUserProfile } from '../types/social';
 import {
   AdminLogEntry,
   AnnouncementItem,
@@ -486,44 +489,114 @@ export async function fetchFriendships(uid: string): Promise<FriendshipItem[]> {
   }
 }
 
+export type SendFriendRequestResult =
+  | 'sent'
+  | 'already_friends'
+  | 'already_sent'
+  | 'incoming_exists'
+  | 'self';
+
+export function buildFriendshipDocId(uidA: string, uidB: string): string {
+  const sorted = [uidA, uidB].sort();
+  return `${sorted[0].slice(0, 24)}_${sorted[1].slice(0, 24)}`;
+}
+
 export async function findProfileByFriendCode(code: string): Promise<PublicProfile | null> {
   const normalized = code.trim().toUpperCase().slice(0, 6);
   if (!/^[A-Z0-9]{6}$/.test(normalized)) return null;
-  const path = 'publicProfiles';
+
+  // 1) Primary lookup in publicProfiles (fixed rules allow signed-in lookup cleanly)
   try {
     const q = query(
-      collection(db, path),
+      collection(db, 'publicProfiles'),
       where('friendCode', '==', normalized),
       limit(1)
     );
     const snap = await getDocs(q);
-    if (snap.empty) return null;
-    return snap.docs[0].data() as PublicProfile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    if (!snap.empty) {
+      return snap.docs[0].data() as PublicProfile;
+    }
+  } catch {
+    // Fall through to user_profiles fallback
   }
+
+  // 2) Fallback lookup in user_profiles (if user hasn't synced publicProfiles yet)
+  try {
+    const q2 = query(
+      collection(db, 'user_profiles'),
+      where('friendCode', '==', normalized),
+      limit(1)
+    );
+    const snap2 = await getDocs(q2);
+    if (!snap2.empty) {
+      const p = snap2.docs[0].data() as ExtendedUserProfile;
+      if (p.profilePrivacy === 'private') return null;
+      return {
+        uid: p.uid,
+        displayName: p.displayName || p.username || 'Pemain HAH',
+        avatarId: p.avatarId || 'zap',
+        friendCode: p.friendCode || normalized,
+        level: p.level || 1,
+        xp: p.xp || 0,
+        bestScore: p.bestScore || 0,
+        gamesPlayed: p.gamesPlayed || 0,
+        totalCorrect: p.totalCorrect || 0,
+        bestCombo: p.bestCombo || 0,
+        dailyStreak: p.dailyStreak || 0,
+        unlockedAchievements: p.unlockedAchievements || [],
+      };
+    }
+  } catch {
+    // Return null cleanly below
+  }
+
+  return null;
 }
 
 export async function sendFriendRequest(
   me: { uid: string; displayName: string; avatarId: string },
   target: PublicProfile
-): Promise<void> {
+): Promise<SendFriendRequestResult> {
+  if (!me.uid || !target.uid) {
+    throw new Error('Data akun tidak valid.');
+  }
+  if (me.uid === target.uid) {
+    return 'self';
+  }
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Email akun Google kamu belum terverifikasi.');
+  }
   const path = 'friendships';
   const sorted = [me.uid, target.uid].sort();
-  const docId = `${sorted[0].slice(0, 24)}_${sorted[1].slice(0, 24)}`;
+  const docId = buildFriendshipDocId(me.uid, target.uid);
+  const ref = doc(db, path, docId);
+
   try {
-    await setDoc(doc(db, path, docId), {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      const data = existingSnap.data() as FriendshipItem;
+      if (data.status === 'accepted') return 'already_friends';
+      if (data.requesterUid === me.uid) return 'already_sent';
+      return 'incoming_exists';
+    }
+  } catch {
+    // Proceed to create if doc doesn't exist or read denied on missing doc
+  }
+
+  try {
+    await setDoc(ref, {
       requesterUid: me.uid,
       recipientUid: target.uid,
       participantUids: sorted,
       requesterName: sanitizeDisplayName(me.displayName),
       recipientName: sanitizeDisplayName(target.displayName),
-      requesterAvatar: me.avatarId.slice(0, 24),
-      recipientAvatar: target.avatarId.slice(0, 24),
+      requesterAvatar: (me.avatarId || 'zap').slice(0, 24),
+      recipientAvatar: (target.avatarId || 'zap').slice(0, 24),
       status: 'pending',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    return 'sent';
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `${path}/${docId}`);
   }
@@ -531,6 +604,9 @@ export async function sendFriendRequest(
 
 export async function acceptFriendRequest(id: string): Promise<void> {
   if (!isValidDocId(id)) return;
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Email akun Google kamu belum terverifikasi.');
+  }
   try {
     await updateDoc(doc(db, 'friendships', id), {
       status: 'accepted',
@@ -543,10 +619,25 @@ export async function acceptFriendRequest(id: string): Promise<void> {
 
 export async function removeFriendship(id: string): Promise<void> {
   if (!isValidDocId(id)) return;
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Email akun Google kamu belum terverifikasi.');
+  }
   try {
     await deleteDoc(doc(db, 'friendships', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `friendships/${id}`);
+  }
+}
+
+async function safeCount(collectionName: string, ...constraints: Parameters<typeof query>[1][]): Promise<number> {
+  try {
+    const q = constraints.length > 0
+      ? query(collection(db, collectionName), ...constraints)
+      : collection(db, collectionName);
+    const snap = await getCountFromServer(q);
+    return snap.data().count;
+  } catch {
+    return 0;
   }
 }
 
@@ -556,19 +647,110 @@ export async function fetchPlayerStatsAdmin(): Promise<{
   topPlayers: PublicProfile[];
 }> {
   try {
-    const [profilesSnap, scoresSnap] = await Promise.all([
+    const [profilesCount, scoresCount, profilesSnap] = await Promise.all([
+      safeCount('publicProfiles'),
+      safeCount('leaderboardEntries'),
       getDocs(query(collection(db, 'publicProfiles'), orderBy('xp', 'desc'), limit(100))),
-      getDocs(query(collection(db, 'leaderboardEntries'), limit(150))),
     ]);
     const topPlayers = profilesSnap.docs.map((d) => d.data() as PublicProfile);
     return {
-      profilesCount: profilesSnap.size,
-      scoresCount: scoresSnap.size,
+      profilesCount: Math.max(profilesCount, profilesSnap.size),
+      scoresCount,
       topPlayers,
     };
   } catch {
     return { profilesCount: 0, scoresCount: 0, topPlayers: [] };
   }
+}
+
+/**
+ * Full website statistics for Admin Dashboard.
+ * Privacy note: private_conversations (DMs) are NEVER read or counted here.
+ */
+export async function fetchFullWebsiteStatsAdmin(): Promise<FullWebsiteStats> {
+  const [
+    publicProfiles,
+    socialProfiles,
+    friendships,
+    leaderboardEntries,
+    remoteQuestions,
+    remoteCountries,
+    multiplayerRooms,
+    globalMessages,
+    tournaments,
+    adminEvents,
+    broadcastSessions,
+    questionReports,
+    socialReports,
+    announcements,
+    openQuestionReports,
+    openSocialReports,
+    activeAnnouncements,
+    profilesSnap,
+    socialSnap,
+    scoresSnap,
+  ] = await Promise.all([
+    safeCount('publicProfiles'),
+    safeCount('user_profiles'),
+    safeCount('friendships'),
+    safeCount('leaderboardEntries'),
+    safeCount('questions'),
+    safeCount('countries'),
+    safeCount('rooms'),
+    safeCount('global_messages'),
+    safeCount('tournaments'),
+    safeCount('admin_events'),
+    safeCount('broadcast_sessions'),
+    safeCount('reports'),
+    safeCount('chat_reports'),
+    safeCount('announcements'),
+    safeCount('reports', where('status', '==', 'open')),
+    safeCount('chat_reports', where('status', '==', 'open')),
+    safeCount('announcements', where('active', '==', true)),
+    getDocs(query(collection(db, 'publicProfiles'), orderBy('xp', 'desc'), limit(100))).catch(() => null),
+    getDocs(query(collection(db, 'user_profiles'), limit(100))).catch(() => null),
+    getDocs(query(collection(db, 'leaderboardEntries'), orderBy('score', 'desc'), limit(200))).catch(() => null),
+  ]);
+
+  const sampleProfiles = profilesSnap ? profilesSnap.docs.map((d) => d.data() as PublicProfile) : [];
+  const sampleSocialProfiles = socialSnap
+    ? socialSnap.docs.map((d) => d.data() as ExtendedUserProfile)
+    : [];
+  const sampleScores = scoresSnap
+    ? scoresSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<LeaderboardEntry, 'id'>),
+      }))
+    : [];
+
+  const onlinePlayersCount = sampleSocialProfiles.filter((s) => s.isOnline === true).length;
+
+  return {
+    fetchedAtIso: new Date().toISOString(),
+    counts: {
+      publicProfiles: Math.max(publicProfiles, sampleProfiles.length),
+      socialProfiles: Math.max(socialProfiles, sampleSocialProfiles.length),
+      friendships,
+      leaderboardEntries: Math.max(leaderboardEntries, sampleScores.length),
+      remoteQuestions,
+      remoteCountries,
+      multiplayerRooms,
+      globalMessages,
+      tournaments,
+      adminEvents,
+      broadcastSessions,
+      questionReports,
+      socialReports,
+      announcements,
+    },
+    sampleProfiles,
+    sampleSocialProfiles,
+    sampleScores,
+    openQuestionReports,
+    openSocialReports,
+    activeAnnouncements,
+    onlinePlayersCount,
+  };
 }
 
 export async function fetchLeaderboardEntriesAdmin(): Promise<LeaderboardEntry[]> {

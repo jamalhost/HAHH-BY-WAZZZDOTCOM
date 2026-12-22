@@ -4,7 +4,6 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 import 'flag-icons/css/flag-icons.min.css';
-import 'flag-icons/css/flag-icons.min.css';
 
 if (import.meta.env.PROD) {
   registerSW({ immediate: true });

@@ -103,6 +103,20 @@ test('buildWorldChallengeQuestions generates valid flag, capital, and mix rounds
     difficulty: 'mudah',
   });
   assert.equal(mixQs.length, 20);
+
+  // Backfill regression check: Oseania + mudah has <10 easy states, must fill to 10 unique countries from Oseania
+  const oceaniaQs = buildWorldChallengeQuestions(WORLD_COUNTRIES, {
+    kind: 'flag',
+    region: 'Oseania',
+    count: 10,
+    difficulty: 'mudah',
+  });
+  assert.equal(oceaniaQs.length, 10);
+  const seenFlags = new Set(oceaniaQs.map((q) => q.flagIso));
+  assert.equal(seenFlags.size, 10, 'World Challenge must not repeat countries in a single round');
+  for (const q of oceaniaQs) {
+    assert.equal(new Set(q.options).size, 4, 'All 4 options must have distinct labels');
+  }
 });
 
 test('Speed Quiz caps timeLimit to 8s and untimed scoring awards zero speed bonus', () => {

@@ -1,14 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
-import { Check, Copy, Link2, Loader2, LogIn, Search, Trash2, UserPlus, Users } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Link2,
+  Loader2,
+  LogIn,
+  MessageSquare,
+  Phone,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { FriendshipItem, PlayerProgress, PublicProfile } from '../types';
+import { ExtendedUserProfile } from '../types/social';
 import {
   acceptFriendRequest,
   fetchFriendships,
   findProfileByFriendCode,
   removeFriendship,
   sendFriendRequest,
+  syncUserAccountDocs,
 } from '../lib/firestoreService';
+import { searchProfiles } from '../lib/socialService';
 import { AvatarBadge } from '../components/AvatarBadge';
 
 interface FriendsPageProps {
@@ -16,6 +35,70 @@ interface FriendsPageProps {
   progress: PlayerProgress;
   isOnline: boolean;
   onSignIn: () => void;
+  onViewProfile?: (uid: string) => void;
+  onOpenMessage?: (target: ExtendedUserProfile) => void;
+  onStartVoiceCall?: (target: { uid: string; displayName: string; avatarId: string }) => void;
+  onFriendshipsChanged?: (acceptedUids: string[]) => void;
+  onShowToast?: (msg: string) => void;
+}
+
+function toExtendedFallback(
+  uid: string,
+  displayName: string,
+  avatarId: string,
+  friendCode = '000000'
+): ExtendedUserProfile {
+  return {
+    uid,
+    username: displayName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16) || 'pemain',
+    displayName,
+    avatarId: avatarId || 'zap',
+    hasCustomPhoto: false,
+    bio: '',
+    level: 1,
+    xp: 0,
+    unlockedAchievements: [],
+    gamesPlayed: 0,
+    totalWins: 0,
+    totalCorrect: 0,
+    totalAnswered: 0,
+    bestScore: 0,
+    bestCombo: 0,
+    dailyStreak: 0,
+    favoriteCategory: 'umum',
+    isOnline: false,
+    socialLinks: {},
+    profilePrivacy: 'public',
+    messagePrivacy: 'everyone',
+    allowIncomingCalls: true,
+    friendsOnlyVoice: false,
+    visibility: {
+      photo: true,
+      bio: true,
+      socialLinks: true,
+      stats: true,
+      onlineStatus: true,
+      matchHistory: true,
+    },
+    friendCode,
+  };
+}
+
+function extendedToPublic(p: ExtendedUserProfile): PublicProfile {
+  return {
+    uid: p.uid,
+    displayName: p.displayName || p.username || 'Pemain HAH',
+    avatarId: p.avatarId || 'zap',
+    friendCode: p.friendCode || '000000',
+    level: p.level || 1,
+    xp: p.xp || 0,
+    bestScore: p.bestScore || 0,
+    gamesPlayed: p.gamesPlayed || 0,
+    totalCorrect: p.totalCorrect || 0,
+    bestCombo: p.bestCombo || 0,
+    dailyStreak: p.dailyStreak || 0,
+    unlockedAchievements: p.unlockedAchievements || [],
+  };
 }
 
 export const FriendsPage: React.FC<FriendsPageProps> = ({
@@ -23,56 +106,136 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   progress,
   isOnline,
   onSignIn,
+  onViewProfile,
+  onOpenMessage,
+  onStartVoiceCall,
+  onFriendshipsChanged,
+  onShowToast,
 }) => {
   const [friendships, setFriendships] = useState<FriendshipItem[]>([]);
+  const [profilesByUid, setProfilesByUid] = useState<Record<string, ExtendedUserProfile>>({});
   const [loading, setLoading] = useState(false);
-  const [searchCode, setSearchCode] = useState('');
-  const [searchResult, setSearchResult] = useState<PublicProfile | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [actionNotice, setActionNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchResults, setSearchResults] = useState<PublicProfile[]>([]);
   const [searchMsg, setSearchMsg] = useState('');
   const [searching, setSearching] = useState(false);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const loadList = async () => {
+  const notify = useCallback(
+    (text: string, tone: 'ok' | 'err' = 'ok') => {
+      setActionNotice({ text, tone });
+      onShowToast?.(text);
+    },
+    [onShowToast]
+  );
+
+  const loadList = useCallback(async () => {
     if (!user || !isOnline) return;
-    setLoading(true);
-    try {
-      const list = await fetchFriendships(user.uid);
-      setFriendships(list);
-    } catch {
+    if (!user.emailVerified) {
+      setLoadError('Email akun Google kamu belum terverifikasi. Verifikasi dulu untuk mengelola teman.');
       setFriendships([]);
+      return;
+    }
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [list, extList] = await Promise.all([
+        fetchFriendships(user.uid),
+        searchProfiles('', 80).catch(() => []),
+      ]);
+      setFriendships(list);
+      const map: Record<string, ExtendedUserProfile> = {};
+      for (const p of extList) {
+        map[p.uid] = p;
+      }
+      setProfilesByUid(map);
+
+      const acceptedUids = list
+        .filter((f) => f.status === 'accepted')
+        .map((f) => (f.requesterUid === user.uid ? f.recipientUid : f.requesterUid));
+      onFriendshipsChanged?.(acceptedUids);
+    } catch (err) {
+      setFriendships([]);
+      setLoadError(
+        err instanceof Error
+          ? 'Gagal memuat daftar teman. Coba tekan segarkan beberapa saat lagi.'
+          : 'Gagal memuat daftar teman.'
+      );
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, isOnline, onFriendshipsChanged]);
+
+  // Ensure current user's own public profile is synced so friends can always find their code
+  useEffect(() => {
+    if (user && user.emailVerified && isOnline) {
+      syncUserAccountDocs(progress).catch(() => {});
+    }
+  }, [user, isOnline]);
 
   useEffect(() => {
     loadList();
-  }, [user, isOnline]);
+  }, [loadList]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     setSearchMsg('');
-    setSearchResult(null);
-    const cleaned = searchCode.trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(cleaned)) {
-      setSearchMsg('Masukkan kode teman 6 karakter huruf/angka.');
+    setSearchResults([]);
+    setActionNotice(null);
+
+    if (!user) return;
+    if (!isOnline) {
+      setSearchMsg('Kamu sedang offline. Hubungkan internet untuk mencari teman.');
       return;
     }
-    if (cleaned === progress.friendCode) {
-      setSearchMsg('Itu kode milikmu sendiri!');
+    const raw = searchTerm.trim();
+    if (raw.length < 2) {
+      setSearchMsg('Masukkan minimal 2 karakter nama, @username, atau kode 6 karakter.');
       return;
     }
+    const upper = raw.toUpperCase();
+    if (upper === progress.friendCode) {
+      setSearchMsg('Itu kode teman milikmu sendiri!');
+      return;
+    }
+
     setSearching(true);
     try {
-      const found = await findProfileByFriendCode(cleaned);
-      if (!found) {
-        setSearchMsg('Pemain dengan kode tersebut tidak ditemukan.');
+      const resultsMap = new Map<string, PublicProfile>();
+      // If 6-char alphanumeric code, do exact lookup first
+      if (/^[A-Z0-9]{6}$/.test(upper)) {
+        const byCode = await findProfileByFriendCode(upper);
+        if (byCode && byCode.uid !== user.uid) {
+          resultsMap.set(byCode.uid, byCode);
+        }
+      }
+      // Also search by name / @username / friendCode in social profiles
+      const byName = await searchProfiles(raw, 12);
+      for (const ext of byName) {
+        if (ext.uid !== user.uid) {
+          setProfilesByUid((prev) => ({ ...prev, [ext.uid]: ext }));
+          if (!resultsMap.has(ext.uid)) {
+            resultsMap.set(ext.uid, extendedToPublic(ext));
+          }
+        }
+      }
+
+      const found = Array.from(resultsMap.values());
+      if (found.length === 0) {
+        setSearchMsg(
+          'Pemain tidak ditemukan. Pastikan kode 6 karakter benar atau temanmu sudah pernah login online.'
+        );
       } else {
-        setSearchResult(found);
+        setSearchResults(found);
       }
     } catch {
-      setSearchMsg('Gagal mencari teman saat ini. Pastikan koneksi stabil.');
+      setSearchMsg('Gagal mencari teman saat ini. Pastikan koneksi stabil lalu coba lagi.');
     } finally {
       setSearching(false);
     }
@@ -80,8 +243,14 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
 
   const handleAdd = async (target: PublicProfile) => {
     if (!user) return;
+    if (!user.emailVerified) {
+      notify('Email akun Google kamu belum terverifikasi.', 'err');
+      return;
+    }
+    setBusyId(`add:${target.uid}`);
+    setSearchMsg('');
     try {
-      await sendFriendRequest(
+      const status = await sendFriendRequest(
         {
           uid: user.uid,
           displayName: progress.displayName,
@@ -89,45 +258,108 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
         },
         target
       );
-      setSearchMsg(`Permintaan pertemanan terkirim ke ${target.displayName}!`);
-      setSearchResult(null);
-      setSearchCode('');
-      loadList();
-    } catch {
-      setSearchMsg('Gagal mengirim permintaan teman.');
+      if (status === 'sent') {
+        notify(`Permintaan pertemanan terkirim ke ${target.displayName}!`, 'ok');
+        setSearchResults((prev) => prev.filter((p) => p.uid !== target.uid));
+        setSearchTerm('');
+        await loadList();
+      } else if (status === 'already_friends') {
+        notify(`Kamu sudah berteman dengan ${target.displayName}.`, 'ok');
+      } else if (status === 'already_sent') {
+        notify(`Permintaan ke ${target.displayName} sudah terkirim sebelumnya.`, 'ok');
+      } else if (status === 'incoming_exists') {
+        notify(
+          `${target.displayName} sudah mengirim permintaan ke kamu. Cek bagian Permintaan Masuk di bawah!`,
+          'ok'
+        );
+        await loadList();
+      } else if (status === 'self') {
+        notify('Tidak bisa menambahkan akunmu sendiri.', 'err');
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Gagal mengirim permintaan teman. Coba lagi nanti.',
+        'err'
+      );
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleAccept = async (id: string) => {
-    await acceptFriendRequest(id);
-    loadList();
+  const handleAccept = async (item: FriendshipItem) => {
+    setBusyId(`accept:${item.id}`);
+    try {
+      await acceptFriendRequest(item.id);
+      notify(`Sekarang kamu berteman dengan ${item.requesterName}!`, 'ok');
+      await loadList();
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Gagal menerima permintaan pertemanan.',
+        'err'
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleRemove = async (id: string) => {
-    await removeFriendship(id);
-    loadList();
+  const handleRemove = async (item: FriendshipItem, label: string) => {
+    setBusyId(`remove:${item.id}`);
+    setConfirmRemoveId(null);
+    try {
+      await removeFriendship(item.id);
+      notify(label, 'ok');
+      await loadList();
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Gagal memperbarui daftar teman.',
+        'err'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
   };
 
   const handleCopyChallenge = async () => {
     const score = progress.bestScore || 500;
     const url = `${window.location.origin}/?challenge=${score}`;
     const text = `Aku tantang kamu ngalahin skor ${score.toLocaleString('id-ID')} di HAH?! Main di sini: ${url}`;
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedChallenge(true);
       setTimeout(() => setCopiedChallenge(false), 2000);
-    } catch {
-      // Ignore
+      notify('Link tantangan berhasil disalin!', 'ok');
+    } else {
+      notify('Gagal menyalin otomatis. Salin alamat halaman secara manual ya.', 'err');
     }
   };
 
   const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(progress.friendCode);
+    if (await copyTextSafe(progress.friendCode)) {
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      // Ignore
+      notify('Kode teman berhasil disalin!', 'ok');
+    } else {
+      notify('Gagal menyalin kode teman.', 'err');
     }
   };
 
@@ -135,16 +367,67 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   const accepted = friendships.filter((f) => f.status === 'accepted');
   const outgoing = friendships.filter((f) => f.status === 'pending' && f.requesterUid === user?.uid);
 
+  const getRelationshipWith = (targetUid: string): 'friend' | 'outgoing' | 'incoming' | null => {
+    const found = friendships.find((f) => f.participantUids.includes(targetUid));
+    if (!found) return null;
+    if (found.status === 'accepted') return 'friend';
+    if (found.requesterUid === user?.uid) return 'outgoing';
+    return 'incoming';
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display font-extrabold text-2xl md:text-3xl text-slate-900 dark:text-white">
-          Teman & Tantangan
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-          Kirim tautan tantangan skor ke tongkrongan atau tambahkan teman pakai kode 6 karakter.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display font-extrabold text-2xl md:text-3xl text-slate-900 dark:text-white">
+            Teman & Tantangan
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            Kirim tantangan skor atau cari teman pakai kode 6 karakter, nama, atau @username.
+          </p>
+        </div>
+        {user && (
+          <button
+            type="button"
+            onClick={loadList}
+            disabled={loading || !isOnline}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Segarkan
+          </button>
+        )}
       </div>
+
+      {/* Offline Banner */}
+      {!isOnline && (
+        <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 px-4 py-3 text-xs font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-2">
+          <WifiOff className="w-4 h-4 shrink-0" />
+          Kamu sedang offline. Fitur pencarian dan daftar teman memerlukan koneksi internet.
+        </div>
+      )}
+
+      {/* Action feedback notice */}
+      {actionNotice && (
+        <div
+          role="status"
+          className={`rounded-2xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3 ${
+            actionNotice.tone === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+          }`}
+        >
+          <span>{actionNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
+            aria-label="Tutup pesan"
+            className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Challenge Link Card (Works even in guest mode!) */}
       <section className="rounded-3xl bg-[#2563EB] text-white border-2 border-slate-900 p-6 hah-card-shadow-dark flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -171,7 +454,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             Masuk untuk Kelola Daftar Teman
           </h2>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Daftar teman membutuhkan akun Google agar kode teman dan permintaan pertemanan tersimpan online dengan aman.
+            Daftar teman membutuhkan akun Google agar kode teman, permintaan pertemanan, chat, dan panggilan suara tersimpan aman.
           </p>
           <button
             type="button"
@@ -184,6 +467,12 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
         </section>
       ) : (
         <>
+          {loadError && (
+            <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 px-4 py-3 text-xs font-semibold text-rose-900 dark:text-rose-200">
+              {loadError}
+            </div>
+          )}
+
           {/* Your Friend Code & Search */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
@@ -197,35 +486,35 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyCode}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700"
                 >
                   {copiedCode ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                   {copiedCode ? 'Disalin' : 'Salin'}
                 </button>
               </div>
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                Berikan kode ini ke temanmu supaya mereka bisa menambahkanmu.
+                Berikan kode ini atau namamu ke teman supaya mereka bisa menambahkanmu.
               </p>
             </div>
 
             <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
               <label htmlFor="friend-code-search" className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Cari Kode Teman
+                Cari Kode, Nama, atau @Username
               </label>
               <form onSubmit={handleSearch} className="mt-2 flex gap-2">
                 <input
                   id="friend-code-search"
                   type="text"
-                  maxLength={6}
-                  value={searchCode}
-                  onChange={(e) => setSearchCode(e.target.value.toUpperCase())}
-                  placeholder="Contoh: AB12CD"
-                  className="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm font-mono uppercase text-slate-900 dark:text-white"
+                  maxLength={32}
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Contoh: AB12CD atau @budi"
+                  className="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white"
                 />
                 <button
                   type="submit"
                   disabled={searching || !isOnline}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2.5 cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2.5 cursor-pointer disabled:opacity-50 shrink-0"
                 >
                   {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                   Cari
@@ -236,27 +525,71 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                   {searchMsg}
                 </p>
               )}
-              {searchResult && (
-                <div className="mt-3 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <AvatarBadge avatarId={searchResult.avatarId} size="sm" />
-                    <div className="min-w-0">
-                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                        {searchResult.displayName}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Level {searchResult.level}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleAdd(searchResult)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#FACC15] text-[#111827] text-xs font-bold px-3 py-2 cursor-pointer shrink-0"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Tambah
-                  </button>
+              {searchResults.length > 0 && (
+                <div className="mt-3 space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {searchResults.map((result) => {
+                    const rel = getRelationshipWith(result.uid);
+                    const ext = profilesByUid[result.uid];
+                    return (
+                      <div
+                        key={result.uid}
+                        className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3 flex items-center justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onViewProfile?.(result.uid)}
+                          className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                        >
+                          <AvatarBadge avatarId={result.avatarId} size="sm" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {result.displayName}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              Level {result.level}
+                              {ext?.username ? ` · @${ext.username}` : ''}
+                              {result.friendCode ? ` · ${result.friendCode}` : ''}
+                            </p>
+                          </div>
+                        </button>
+                        {rel === 'friend' ? (
+                          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3 py-2 shrink-0">
+                            <UserCheck className="w-3.5 h-3.5" />
+                            Teman
+                          </span>
+                        ) : rel === 'outgoing' ? (
+                          <span className="text-xs font-semibold text-slate-500 shrink-0 px-2">
+                            Menunggu
+                          </span>
+                        ) : rel === 'incoming' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const reqItem = incoming.find((f) => f.requesterUid === result.uid);
+                              if (reqItem) handleAccept(reqItem);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-bold px-3 py-2 cursor-pointer shrink-0"
+                          >
+                            Terima
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyId === `add:${result.uid}`}
+                            onClick={() => handleAdd(result)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#FACC15] text-[#111827] text-xs font-bold px-3 py-2 cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            {busyId === `add:${result.uid}` ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <UserPlus className="w-3.5 h-3.5" />
+                            )}
+                            Tambah
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -270,24 +603,41 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
               </h2>
               <div className="space-y-3">
                 {incoming.map((f) => (
-                  <div key={f.id} className="flex items-center justify-between gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
-                    <div className="flex items-center gap-3">
+                  <div
+                    key={f.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onViewProfile?.(f.requesterUid)}
+                      className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                    >
                       <AvatarBadge avatarId={f.requesterAvatar} size="sm" />
-                      <p className="font-bold text-sm text-slate-900 dark:text-white">{f.requesterName}</p>
-                    </div>
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                          {f.requesterName}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Ingin berteman denganmu
+                        </p>
+                      </div>
+                    </button>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => handleAccept(f.id)}
-                        className="rounded-xl bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 cursor-pointer"
+                        disabled={busyId === `accept:${f.id}`}
+                        onClick={() => handleAccept(f)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 cursor-pointer disabled:opacity-50"
                       >
+                        {busyId === `accept:${f.id}` && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         Terima
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleRemove(f.id)}
+                        disabled={busyId === `remove:${f.id}`}
+                        onClick={() => handleRemove(f, `Permintaan dari ${f.requesterName} ditolak.`)}
                         aria-label="Tolak permintaan"
-                        className="p-2 rounded-xl text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                        className="p-2 rounded-xl text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -309,30 +659,124 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
               </div>
             ) : accepted.length === 0 ? (
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Belum ada teman terhubung. Cari pakai kode teman 6 karakter di atas!
+                Belum ada teman terhubung. Cari pakai kode teman 6 karakter, nama, atau @username di atas!
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {accepted.map((f) => {
                   const isReq = f.requesterUid === user.uid;
+                  const friendUid = isReq ? f.recipientUid : f.requesterUid;
                   const friendName = isReq ? f.recipientName : f.requesterName;
                   const friendAvatar = isReq ? f.recipientAvatar : f.requesterAvatar;
+                  const ext = profilesByUid[friendUid];
+                  const isFriendOnline = ext?.isOnline === true;
+                  const confirming = confirmRemoveId === f.id;
+
                   return (
-                    <div key={f.id} className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3.5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <AvatarBadge avatarId={friendAvatar} size="sm" />
-                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                          {friendName}
-                        </p>
+                    <div
+                      key={f.id}
+                      className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3.5 flex flex-col gap-3"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => onViewProfile?.(friendUid)}
+                          className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="relative shrink-0">
+                            <AvatarBadge avatarId={friendAvatar} size="sm" />
+                            <span
+                              title={isFriendOnline ? 'Online' : 'Offline'}
+                              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-50 dark:border-slate-800 ${
+                                isFriendOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {friendName}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {isFriendOnline ? 'Online' : 'Offline'}
+                              {ext ? ` · Level ${ext.level}` : ''}
+                              {ext?.username ? ` · @${ext.username}` : ''}
+                            </p>
+                          </div>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemove(f.id)}
-                        aria-label={`Hapus ${friendName}`}
-                        className="p-2 rounded-xl text-slate-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+
+                      {confirming ? (
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                          <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                            Hapus {friendName}?
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveId(null)}
+                              className="rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold px-2.5 py-1.5 cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === `remove:${f.id}`}
+                              onClick={() => handleRemove(f, `${friendName} dihapus dari daftar teman.`)}
+                              className="rounded-lg bg-rose-600 text-white text-xs font-bold px-2.5 py-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              Ya, Hapus
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+                          {onViewProfile && (
+                            <button
+                              type="button"
+                              onClick={() => onViewProfile(friendUid)}
+                              className="flex-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold py-1.5 px-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              Profil
+                            </button>
+                          )}
+                          {onOpenMessage && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenMessage(ext || toExtendedFallback(friendUid, friendName, friendAvatar))
+                              }
+                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#2563EB] text-white text-xs font-bold py-1.5 px-2 hover:bg-blue-700 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              Chat
+                            </button>
+                          )}
+                          {onStartVoiceCall && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onStartVoiceCall({
+                                  uid: friendUid,
+                                  displayName: friendName,
+                                  avatarId: friendAvatar,
+                                })
+                              }
+                              aria-label={`Telepon ${friendName}`}
+                              className="inline-flex items-center justify-center rounded-xl bg-emerald-600 text-white text-xs font-bold py-1.5 px-2.5 hover:bg-emerald-700 cursor-pointer"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveId(f.id)}
+                            aria-label={`Hapus ${friendName}`}
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -346,12 +790,25 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                 </p>
                 <div className="space-y-2">
                   {outgoing.map((f) => (
-                    <div key={f.id} className="flex items-center justify-between text-sm text-slate-600 dark:text-slate-300">
-                      <span>{f.recipientName}</span>
+                    <div
+                      key={f.id}
+                      className="flex items-center justify-between text-sm text-slate-600 dark:text-slate-300 rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2"
+                    >
                       <button
                         type="button"
-                        onClick={() => handleRemove(f.id)}
-                        className="text-xs font-semibold text-rose-600 cursor-pointer"
+                        onClick={() => onViewProfile?.(f.recipientUid)}
+                        className="flex items-center gap-2 font-semibold cursor-pointer"
+                      >
+                        <AvatarBadge avatarId={f.recipientAvatar} size="sm" />
+                        <span>{f.recipientName}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === `remove:${f.id}`}
+                        onClick={() =>
+                          handleRemove(f, `Permintaan ke ${f.recipientName} dibatalkan.`)
+                        }
+                        className="text-xs font-semibold text-rose-600 cursor-pointer disabled:opacity-50"
                       >
                         Batalkan
                       </button>

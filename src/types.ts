@@ -40,7 +40,9 @@ export type PageRoute =
   | 'messages'
   | 'tournaments'
   | 'watch'
-  | 'family';
+  | 'family'
+  | 'arcade'
+  | 'tv';
 
 export type WorldContinent =
   | 'Asia'

@@ -252,6 +252,60 @@
         "phase": { "type": "string", "enum": ["waiting", "question", "buzzed", "voting", "reveal", "finished"] }
       },
       "required": ["code", "title", "answerMode", "currentRoundMode", "durationSec", "phase"]
+    },
+    "BestRecord": {
+      "title": "BestRecord",
+      "description": "Single authoritative best score or competitive Elo rating record per account, game, mode, category, and period.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatarId": { "type": "string", "maxLength": 24 },
+        "gameId": { "type": "string", "maxLength": 24 },
+        "mode": { "type": "string", "maxLength": 24 },
+        "categoryId": { "type": "string", "maxLength": 24 },
+        "periodType": { "type": "string", "enum": ["all", "daily", "weekly", "monthly"] },
+        "periodKey": { "type": "string", "maxLength": 16 },
+        "metricType": { "type": "string", "enum": ["score", "rating", "wins"] },
+        "bestScore": { "type": "integer" },
+        "achievedAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAtMs": { "type": "integer" }
+      },
+      "required": ["id", "userId", "username", "avatarId", "gameId", "mode", "categoryId", "periodType", "periodKey", "metricType", "bestScore", "achievedAtMs", "updatedAtMs", "createdAtMs"]
+    },
+    "BestRecordChangeLog": {
+      "title": "BestRecordChangeLog",
+      "description": "Immutable audit log for manual admin corrections on best_records.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 32 },
+        "gameId": { "type": "string", "maxLength": 24 },
+        "mode": { "type": "string", "maxLength": 24 },
+        "previousScore": { "type": "integer" },
+        "newScore": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 240 },
+        "adminEmail": { "type": "string", "maxLength": 120 },
+        "changedAtMs": { "type": "integer" }
+      },
+      "required": ["recordId", "userId", "previousScore", "newScore", "reason", "changedAtMs"]
+    },
+    "LeaderboardBackup": {
+      "title": "LeaderboardBackup",
+      "description": "Immutable snapshot metadata recorded prior to legacy leaderboard migration.",
+      "type": "object",
+      "properties": {
+        "backupId": { "type": "string", "maxLength": 64 },
+        "totalEntries": { "type": "integer" },
+        "uniqueAccounts": { "type": "integer" },
+        "duplicateCount": { "type": "integer" },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "createdAtMs": { "type": "integer" }
+      },
+      "required": ["backupId", "totalEntries", "duplicateCount", "createdAtMs"]
     }
   },
   "firestore": {
@@ -314,6 +368,18 @@
     "/family_rooms/{roomCode}": {
       "schema": { "$ref": "FamilyRoom" },
       "description": "Code-only Mode Keluarga TV game show rooms."
+    },
+    "/best_records/{recordId}": {
+      "schema": { "$ref": "BestRecord" },
+      "description": "One-account-one-best-record authoritative leaderboards across Quiz, World Challenge, and Arcade."
+    },
+    "/best_record_changes/{logId}": {
+      "schema": { "$ref": "BestRecordChangeLog" },
+      "description": "Immutable audit trail of admin best record corrections."
+    },
+    "/leaderboard_backups/{backupId}": {
+      "schema": { "$ref": "LeaderboardBackup" },
+      "description": "Immutable backup snapshots before legacy leaderboard migration."
     }
   }
 }

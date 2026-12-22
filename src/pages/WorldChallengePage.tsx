@@ -68,6 +68,11 @@ export const WorldChallengePage: React.FC<WorldChallengePageProps> = ({
       .filter((c): c is WorldCountry => Boolean(c));
   }, [activeCountries]);
 
+  const continentTotal = useMemo(
+    () => filterCountries(countries, region, 'semua').length,
+    [countries, region]
+  );
+
   return (
     <div className="space-y-7">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -225,7 +230,11 @@ export const WorldChallengePage: React.FC<WorldChallengePageProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             {availableCount} negara cocok dengan filter saat ini
-            {availableCount < count && availableCount > 0 ? ' (akan melengkapi otomatis dari benua terpilih).' : '.'}
+            {availableCount < count && continentTotal > availableCount
+              ? ` (kekurangan dilengkapi otomatis dari ${continentTotal} negara di wilayah ini).`
+              : continentTotal < count && continentTotal > 0
+                ? ` (maksimal ${continentTotal} soal tersedia di wilayah ini).`
+                : '.'}
           </p>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -238,8 +247,9 @@ export const WorldChallengePage: React.FC<WorldChallengePageProps> = ({
             </button>
             <button
               type="button"
+              disabled={continentTotal === 0}
               onClick={() => onStartWorld({ kind, region, count, difficulty })}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-7 py-3 hah-card-shadow-yellow hah-btn-press cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-7 py-3 hah-card-shadow-yellow hah-btn-press cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Play className="w-4 h-4 fill-current" />
               Mulai World Challenge

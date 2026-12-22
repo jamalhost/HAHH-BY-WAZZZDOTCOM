@@ -1,15 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import {
   Award,
   BarChart3,
   Calendar,
@@ -49,9 +40,13 @@ import {
 } from '../types';
 import { AdminRole } from '../types/social';
 import { AdminSocialExtensions, SocialAdminTab } from '../components/AdminSocialExtensions';
-import { MessageSquare, Mic, Flame, Tv } from 'lucide-react';
+import { AdminWebsiteStats } from '../components/AdminWebsiteStats';
+import { AdminArcadePanel } from '../components/AdminArcadePanel';
+import { AdminLeaderboardPanel } from '../components/AdminLeaderboardPanel';
+import { Gamepad2, MessageSquare, Mic, Flame, Tv } from 'lucide-react';
 import { WORLD_CONTINENTS } from '../data/worldCountries';
 import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
+import type { FullWebsiteStats } from '../game/adminStats';
 import {
   buildSampleImportTemplate,
   parseQuestionImportCsv,
@@ -71,8 +66,8 @@ import {
   fetchAllAnnouncementsAdmin,
   fetchAllQuestionsAdmin,
   fetchDailyChallenge,
+  fetchFullWebsiteStatsAdmin,
   fetchLeaderboardEntriesAdmin,
-  fetchPlayerStatsAdmin,
   fetchReportsAdmin,
   saveAnnouncementAdmin,
   saveAppSettingsAdmin,
@@ -95,6 +90,8 @@ interface AdminDashboardPageProps {
   onSignIn: () => void;
   onRefreshRemoteData: () => void;
   onOpenWatch?: (roomId: string) => void;
+  onOpenTv?: (broadcastId: string) => void;
+  onViewProfile?: (uid: string) => void;
 }
 
 type AdminTab =
@@ -110,6 +107,7 @@ type AdminTab =
   | 'achievements'
   | 'logs'
   | 'backup'
+  | 'arcade'
   | SocialAdminTab;
 
 const EMPTY_FORM: Question = {
@@ -148,11 +146,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onSignIn,
   onRefreshRemoteData,
   onOpenWatch,
+  onOpenTv,
+  onViewProfile,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
 
+  const [fullStats, setFullStats] = useState<FullWebsiteStats | null>(null);
   const [stats, setStats] = useState<{
     profilesCount: number;
     scoresCount: number;
@@ -216,8 +217,22 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     if (!isAdmin) return;
     setLoading(true);
     try {
-      if (target === 'overview' || target === 'users') {
-        setStats(await fetchPlayerStatsAdmin());
+      if (target === 'overview') {
+        const fs = await fetchFullWebsiteStatsAdmin();
+        setFullStats(fs);
+        setStats({
+          profilesCount: fs.counts.publicProfiles,
+          scoresCount: fs.counts.leaderboardEntries,
+          topPlayers: fs.sampleProfiles,
+        });
+      } else if (target === 'users') {
+        const fs = await fetchFullWebsiteStatsAdmin();
+        setFullStats(fs);
+        setStats({
+          profilesCount: fs.counts.publicProfiles,
+          scoresCount: fs.counts.leaderboardEntries,
+          topPlayers: fs.sampleProfiles,
+        });
       } else if (target === 'questions') {
         setRemoteQuestions(await fetchAllQuestionsAdmin());
       } else if (target === 'reports') {
@@ -256,14 +271,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     return acc;
   }, [allQuestions]);
 
-  const chartCategoryData = useMemo(() => {
-    return Object.values(CATEGORY_META)
-      .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
-      .map((c) => ({
-        name: c.shortName,
-        jumlah: categoryCounts[c.id] || 0,
-      }));
-  }, [categoryCounts]);
+  const socialProfileByUid = useMemo(() => {
+    const map: Record<string, { isOnline?: boolean; username?: string }> = {};
+    for (const s of fullStats?.sampleSocialProfiles ?? []) {
+      map[s.uid] = { isOnline: s.isOnline, username: s.username };
+    }
+    return map;
+  }, [fullStats?.sampleSocialProfiles]);
 
   const filteredRemoteQuestions = useMemo(() => {
     const q = qSearch.trim().toLowerCase();
@@ -358,20 +372,28 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       return;
     }
     const id = qForm.id || `custom-${Date.now()}`;
-    await upsertQuestionAdmin({ ...qForm, id });
-    await appendAdminLog(qForm.id ? 'Edit soal' : 'Tambah soal', id);
-    setShowQForm(false);
-    setQForm(EMPTY_FORM);
-    setNotice('Soal berhasil disimpan ke Firestore!');
-    loadTabData('questions');
-    onRefreshRemoteData();
+    try {
+      await upsertQuestionAdmin({ ...qForm, id });
+      await appendAdminLog(qForm.id ? 'Edit soal' : 'Tambah soal', id);
+      setShowQForm(false);
+      setQForm(EMPTY_FORM);
+      setNotice('Soal berhasil disimpan ke Firestore!');
+      loadTabData('questions');
+      onRefreshRemoteData();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menyimpan soal ke Firestore.');
+    }
   };
 
   const handleToggleQuestionActive = async (q: Question) => {
-    await upsertQuestionAdmin({ ...q, active: q.active === false });
-    await appendAdminLog(q.active === false ? 'Aktifkan soal' : 'Nonaktifkan soal', q.id);
-    loadTabData('questions');
-    onRefreshRemoteData();
+    try {
+      await upsertQuestionAdmin({ ...q, active: q.active === false });
+      await appendAdminLog(q.active === false ? 'Aktifkan soal' : 'Nonaktifkan soal', q.id);
+      loadTabData('questions');
+      onRefreshRemoteData();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal mengubah status soal.');
+    }
   };
 
   const handleDuplicateQuestion = (q: Question) => {
@@ -446,41 +468,53 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       .map((s) => s.trim())
       .filter(Boolean)
       .slice(0, 12);
-    await saveDailyChallengeAdmin({
-      dateKey: dailyDate,
-      title: dailyTitle,
-      description: dailyDesc,
-      questionIds: ids,
-      bonusXp: Number(dailyBonusXp) || 50,
-    });
-    await appendAdminLog('Update Daily HAH?!', dailyDate);
-    setNotice(`Tantangan Daily HAH?! untuk ${dailyDate} berhasil disimpan!`);
-    onRefreshRemoteData();
+    try {
+      await saveDailyChallengeAdmin({
+        dateKey: dailyDate,
+        title: dailyTitle,
+        description: dailyDesc,
+        questionIds: ids,
+        bonusXp: Number(dailyBonusXp) || 50,
+      });
+      await appendAdminLog('Update Daily HAH?!', dailyDate);
+      setNotice(`Tantangan Daily HAH?! untuk ${dailyDate} berhasil disimpan!`);
+      onRefreshRemoteData();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menyimpan Daily Challenge.');
+    }
   };
 
   const handleSaveAppSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveAppSettingsAdmin(appCfg);
-    await appendAdminLog('Update Pengaturan Aplikasi', appCfg.maintenanceMode ? 'maintenance=ON' : 'maintenance=OFF');
-    setNotice('Pengaturan aplikasi berhasil disimpan!');
-    onRefreshRemoteData();
+    try {
+      await saveAppSettingsAdmin(appCfg);
+      await appendAdminLog('Update Pengaturan Aplikasi', appCfg.maintenanceMode ? 'maintenance=ON' : 'maintenance=OFF');
+      setNotice('Pengaturan aplikasi berhasil disimpan!');
+      onRefreshRemoteData();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan aplikasi.');
+    }
   };
 
   const handleSaveAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!annTitle.trim() || !annBody.trim()) return;
-    await saveAnnouncementAdmin({
-      title: annTitle,
-      body: annBody,
-      type: annType,
-      active: true,
-    });
-    await appendAdminLog('Terbitkan pengumuman', annTitle);
-    setAnnTitle('');
-    setAnnBody('');
-    setNotice('Pengumuman baru berhasil dipublikasikan.');
-    loadTabData('announcements');
-    onRefreshRemoteData();
+    try {
+      await saveAnnouncementAdmin({
+        title: annTitle,
+        body: annBody,
+        type: annType,
+        active: true,
+      });
+      await appendAdminLog('Terbitkan pengumuman', annTitle);
+      setAnnTitle('');
+      setAnnBody('');
+      setNotice('Pengumuman baru berhasil dipublikasikan.');
+      loadTabData('announcements');
+      onRefreshRemoteData();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menerbitkan pengumuman.');
+    }
   };
 
   const handleDownloadBackup = () => {
@@ -532,6 +566,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     Icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'overview', label: 'Ringkasan', Icon: BarChart3 },
+    { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'events', label: 'Admin Abuse', Icon: Flame },
     { id: 'tournaments', label: 'Turnamen', Icon: Trophy },
     { id: 'broadcast', label: 'TV Broadcast', Icon: Tv },
@@ -603,55 +638,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
       )}
 
-      {/* OVERVIEW */}
+      {/* OVERVIEW — FULL WEBSITE STATISTICS */}
       {!loading && tab === 'overview' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-              <p className="text-xs text-slate-500">Pemain Online</p>
-              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{stats.profilesCount}</p>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-              <p className="text-xs text-slate-500">Entri Skor</p>
-              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{stats.scoresCount}</p>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-              <p className="text-xs text-slate-500">Soal Lokal</p>
-              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{localQuestionCount}</p>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-              <p className="text-xs text-slate-500">Total Soal Aktif</p>
-              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{allQuestions.length}</p>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-              <p className="text-xs text-slate-500">Database Negara</p>
-              <p className="mt-1 font-display font-extrabold text-2xl tabular-nums">{allCountries.length}</p>
-            </div>
-          </div>
-
-          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
-            <h2 className="font-display font-extrabold text-base mb-4">Grafik Sebaran Kategori Soal</h2>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartCategoryData} margin={{ top: 8, right: 8, left: -16, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.35} />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} angle={-25} textAnchor="end" interval={0} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: '2px solid #111827',
-                      fontSize: 12,
-                      backgroundColor: '#111827',
-                      color: '#fff',
-                    }}
-                  />
-                  <Bar dataKey="jumlah" name="Jumlah Soal" fill="#2563EB" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-        </div>
+        <AdminWebsiteStats
+          fullStats={fullStats}
+          localQuestionCount={localQuestionCount}
+          allQuestions={allQuestions}
+          allCountries={allCountries}
+          refreshing={loading}
+          onRefresh={() => loadTabData('overview')}
+          onDownload={triggerDownload}
+          onNotify={setNotice}
+        />
       )}
 
       {/* QUESTIONS TAB */}
@@ -993,33 +991,90 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       {/* USERS TAB */}
       {!loading && tab === 'users' && (
         <div className="space-y-4">
-          <div className="relative max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input type="search" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Cari nama atau kode teman..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Cari nama, kode teman, atau UID..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm"
+              />
+            </div>
+            <p className="text-xs font-semibold text-slate-500">
+              Menampilkan {filteredUsers.length} dari {stats.profilesCount.toLocaleString('id-ID')} pemain terdaftar
+            </p>
           </div>
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
                   <th className="py-3 px-4">Nama</th>
+                  <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Kode</th>
                   <th className="py-3 px-3 text-right">Level</th>
                   <th className="py-3 px-3 text-right">XP</th>
                   <th className="py-3 px-3 text-right">Main</th>
+                  <th className="py-3 px-3 text-right">Benar</th>
+                  <th className="py-3 px-3 text-right">Combo</th>
+                  <th className="py-3 px-3 text-right">Streak</th>
                   <th className="py-3 px-4 text-right">Best</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredUsers.map((p) => (
-                  <tr key={p.uid}>
-                    <td className="py-3 px-4 font-bold">{p.displayName}</td>
-                    <td className="py-3 px-3 font-mono text-xs">{p.friendCode}</td>
-                    <td className="py-3 px-3 text-right tabular-nums">{p.level}</td>
-                    <td className="py-3 px-3 text-right tabular-nums">{p.xp.toLocaleString('id-ID')}</td>
-                    <td className="py-3 px-3 text-right tabular-nums">{p.gamesPlayed}</td>
-                    <td className="py-3 px-4 text-right font-bold text-[#2563EB] dark:text-[#60A5FA] tabular-nums">{p.bestScore.toLocaleString('id-ID')}</td>
+                {filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-8 text-center text-sm text-slate-500">
+                      Tidak ada pemain yang cocok.
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredUsers.map((p) => {
+                    const social = socialProfileByUid[p.uid];
+                    const online = social?.isOnline === true;
+                    return (
+                      <tr key={p.uid}>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => onViewProfile?.(p.uid)}
+                            className="font-bold text-left hover:text-[#2563EB] cursor-pointer"
+                          >
+                            {p.displayName}
+                          </button>
+                          {social?.username && (
+                            <p className="text-[11px] text-slate-400">@{social.username}</p>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-bold ${
+                              online ? 'text-emerald-600' : 'text-slate-400'
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                online ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            {online ? 'Online' : 'Offline'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs">{p.friendCode}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">{p.level}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">{p.xp.toLocaleString('id-ID')}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">{p.gamesPlayed}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">{p.totalCorrect}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">{p.bestCombo}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">{p.dailyStreak}</td>
+                        <td className="py-3 px-4 text-right font-bold text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                          {p.bestScore.toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -1074,46 +1129,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
       )}
 
-      {/* LEADERBOARD MODERATION TAB */}
+      {/* LEADERBOARD BEST RECORDS, MIGRATION & MODERATION TAB */}
       {!loading && tab === 'leaderboard' && (
-        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                <th className="py-3 px-4">Pemain</th>
-                <th className="py-3 px-3">Mode</th>
-                <th className="py-3 px-3 text-right">Benar</th>
-                <th className="py-3 px-3 text-right">Skor</th>
-                <th className="py-3 px-3 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {leaderEntries.map((entry) => {
-                const cap = maxTheoreticalScore(entry.totalQuestions, entry.correctCount);
-                const suspicious = entry.score > cap || entry.durationSec < entry.totalQuestions * 0.5;
-                return (
-                  <tr key={entry.id}>
-                    <td className="py-3 px-4 font-bold">{entry.displayName}</td>
-                    <td className="py-3 px-3 capitalize text-xs">{entry.mode}</td>
-                    <td className="py-3 px-3 text-right tabular-nums">{entry.correctCount}/{entry.totalQuestions}</td>
-                    <td className="py-3 px-3 text-right font-bold tabular-nums">{entry.score.toLocaleString('id-ID')}</td>
-                    <td className="py-3 px-3 text-center">
-                      {suspicious ? (
-                        <span className="text-xs font-bold text-rose-600">Anomali</span>
-                      ) : (
-                        <span className="text-xs font-semibold text-emerald-600">Valid</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button type="button" onClick={() => setConfirmDeleteScoreId(entry.id)} className="text-xs font-bold text-rose-600 hover:underline cursor-pointer">Hapus</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <AdminLeaderboardPanel
+          legacyEntries={leaderEntries}
+          onDeleteLegacyEntry={(id) => setConfirmDeleteScoreId(id)}
+          onNotify={setNotice}
+        />
       )}
 
       {/* REPORTS TAB */}
@@ -1133,8 +1155,38 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <p className="text-sm font-bold">{r.questionPreview}</p>
                 <p className="text-xs text-slate-600 dark:text-slate-300">{r.details}</p>
                 <div className="flex gap-2 pt-1">
-                  <button type="button" onClick={async () => { await updateReportStatusAdmin(r.id, 'resolved', 'Sudah ditindaklanjuti.'); await appendAdminLog('Resolve laporan', r.id); loadTabData('reports'); }} className="rounded-lg bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 cursor-pointer">Selesai</button>
-                  <button type="button" onClick={async () => { await updateReportStatusAdmin(r.id, 'dismissed', 'Laporan diabaikan.'); await appendAdminLog('Dismiss laporan', r.id); loadTabData('reports'); }} className="rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-bold px-3 py-1.5 cursor-pointer">Abaikan</button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await updateReportStatusAdmin(r.id, 'resolved', 'Sudah ditindaklanjuti.');
+                        await appendAdminLog('Resolve laporan', r.id);
+                        setNotice('Laporan ditandai selesai.');
+                        loadTabData('reports');
+                      } catch (err) {
+                        setNotice(err instanceof Error ? err.message : 'Gagal memperbarui laporan.');
+                      }
+                    }}
+                    className="rounded-lg bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 cursor-pointer"
+                  >
+                    Selesai
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await updateReportStatusAdmin(r.id, 'dismissed', 'Laporan diabaikan.');
+                        await appendAdminLog('Dismiss laporan', r.id);
+                        setNotice('Laporan diabaikan.');
+                        loadTabData('reports');
+                      } catch (err) {
+                        setNotice(err instanceof Error ? err.message : 'Gagal mengabaikan laporan.');
+                      }
+                    }}
+                    className="rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-bold px-3 py-1.5 cursor-pointer"
+                  >
+                    Abaikan
+                  </button>
                 </div>
               </div>
             ))
@@ -1167,7 +1219,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <p className="font-bold text-sm">{a.title}</p>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{a.body}</p>
                 </div>
-                <button type="button" onClick={async () => { await deleteAnnouncementAdmin(a.id); await appendAdminLog('Hapus pengumuman', a.id); loadTabData('announcements'); onRefreshRemoteData(); }} aria-label="Hapus pengumuman" className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await deleteAnnouncementAdmin(a.id);
+                      await appendAdminLog('Hapus pengumuman', a.id);
+                      setNotice('Pengumuman dihapus.');
+                      loadTabData('announcements');
+                      onRefreshRemoteData();
+                    } catch (err) {
+                      setNotice(err instanceof Error ? err.message : 'Gagal menghapus pengumuman.');
+                    }
+                  }}
+                  aria-label="Hapus pengumuman"
+                  className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             ))}
           </div>
@@ -1234,6 +1303,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
       )}
 
+      {tab === 'arcade' && <AdminArcadePanel onOpenTv={onOpenTv} />}
+
       {(tab === 'social' ||
         tab === 'chat' ||
         tab === 'voice' ||
@@ -1281,9 +1352,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 onClick={async () => {
                   const id = confirmDeleteScoreId;
                   setConfirmDeleteScoreId(null);
-                  await deleteLeaderboardEntryAdmin(id);
-                  await appendAdminLog('Hapus skor leaderboard', id);
-                  loadTabData('leaderboard');
+                  try {
+                    await deleteLeaderboardEntryAdmin(id);
+                    await appendAdminLog('Hapus skor leaderboard', id);
+                    setNotice('Entri skor berhasil dihapus.');
+                    loadTabData('leaderboard');
+                  } catch (err) {
+                    setNotice(err instanceof Error ? err.message : 'Gagal menghapus entri skor.');
+                  }
                 }}
                 className="rounded-xl bg-rose-600 text-white text-sm font-bold py-2.5 cursor-pointer"
               >

@@ -333,7 +333,7 @@ service cloud.firestore {
     // 3. Public Non-PII Player Profiles (for Leaderboard & Friend Codes)
     match /publicProfiles/{userId} {
       allow get: if isValidId(userId);
-      allow list: if resource.data.xp >= 0;
+      allow list: if isAdmin() || isSignedIn() || resource.data.xp >= 0;
       allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
         && isValidPublicProfile(incoming(), userId)
         && incoming().updatedAt == request.time;
@@ -352,7 +352,7 @@ service cloud.firestore {
     // 4. Leaderboard Entries
     match /leaderboardEntries/{entryId} {
       allow get: if isValidId(entryId);
-      allow list: if resource.data.mode in ['solo', 'daily', 'survival', 'trap'];
+      allow list: if isAdmin() || resource.data.mode in ['solo', 'daily', 'survival', 'trap'];
       allow create: if isValidId(entryId) && isVerifiedUser() && isValidLeaderboardEntry(incoming());
       allow update: if false;
       allow delete: if isValidId(entryId) && (isSuperAdmin() || isModerator() || (isVerifiedUser() && existing().uid == request.auth.uid));
@@ -674,7 +674,7 @@ service cloud.firestore {
 
     // 20. Global Community Chat (Channel-partitioned, paginated)
     match /global_messages/{msgId} {
-      allow get, list: if isSignedIn() && resource.data.channel in ['general', 'lfp', 'quiz', 'world', 'tournament', 'community'];
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.channel in ['general', 'lfp', 'quiz', 'world', 'tournament', 'community']);
       allow create: if isValidId(msgId) && isVerifiedUser()
         && incoming().senderUid == request.auth.uid
         && incoming().channel in ['general', 'lfp', 'quiz', 'world', 'tournament', 'community']
@@ -905,6 +905,181 @@ service cloud.firestore {
           && incoming().voterName is string && incoming().voterName.size() <= 32;
         allow delete: if isValidRoomCode(roomCode) && isValidId(voteId);
       }
+    }
+
+    // 32. HAH?! ARCADE — Game Settings (Admin managed, public read)
+    match /arcade_game_settings/{gameId} {
+      allow get, list: if true;
+      allow create, update, delete: if isValidId(gameId) && isAdmin();
+    }
+
+    // 33. HAH?! ARCADE — Live Matches (Duel & Party; spectators strictly READ-ONLY)
+    match /arcade_matches/{matchId} {
+      allow get: if isValidId(matchId) && (resource.data.isPublic == true || isSignedIn() || isAdmin());
+      allow list: if resource.data.isPublic == true || isAdmin() || (isSignedIn() && request.auth.uid in resource.data.playerUids);
+      allow create: if isValidId(matchId) && isVerifiedUser()
+        && incoming().hostUid == request.auth.uid
+        && request.auth.uid in incoming().playerUids
+        && incoming().gameId is string && incoming().gameId.size() <= 24
+        && incoming().mode in ['duel', 'party']
+        && incoming().status == 'waiting'
+        && incoming().code is string && incoming().code.size() == 6;
+      allow update: if isValidId(matchId) && isVerifiedUser() && (
+        isAdmin()
+        || request.auth.uid in existing().playerUids
+        || (existing().status == 'waiting'
+          && existing().playerUids.size() < existing().maxPlayers
+          && request.auth.uid in incoming().playerUids
+          && incoming().diff(existing()).affectedKeys().hasOnly(['playerUids', 'players', 'status', 'turnStartedAtMs', 'updatedAtMs']))
+      );
+      allow delete: if isValidId(matchId) && (isSuperAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
+    }
+
+    // 34. HAH?! ARCADE — Match Results (Idempotent by matchId)
+    match /arcade_match_results/{matchId} {
+      allow get, list: if true;
+      allow create: if isValidId(matchId) && isVerifiedUser()
+        && request.auth.uid in incoming().playerUids
+        && incoming().matchId == matchId;
+      allow update: if false;
+      allow delete: if isValidId(matchId) && isSuperAdmin();
+    }
+
+    // 35. HAH?! ARCADE — Matchmaking Queue
+    match /arcade_matchmaking_queue/{queueId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(queueId) && isVerifiedUser() && incoming().uid == request.auth.uid;
+      allow update: if isValidId(queueId) && isVerifiedUser()
+        && (existing().uid == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchedMatchId', 'updatedAtMs']));
+      allow delete: if isValidId(queueId) && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+    }
+
+    // 36. HAH?! ARCADE — HAH?! TV Live Broadcasts (Code-only TV get without login; strictly READ-ONLY for spectators)
+    match /arcade_broadcasts/{broadcastId} {
+      allow get: if isValidId(broadcastId);
+      allow list: if resource.data.isPublic == true || isAdmin() || (isSignedIn() && resource.data.hostUid == request.auth.uid);
+      allow create: if isValidId(broadcastId) && isVerifiedUser()
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'live';
+      allow update: if isValidId(broadcastId) && isVerifiedUser()
+        && (existing().hostUid == request.auth.uid || isAdmin() || isModerator());
+      allow delete: if isValidId(broadcastId) && (isSuperAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
+
+      match /viewers/{viewerId} {
+        allow get, list: if true;
+        allow create, update: if isValidId(viewerId)
+          && incoming().keys().hasOnly(['viewerId', 'lastSeenMs']);
+        allow delete: if isValidId(viewerId);
+      }
+
+      match /messages/{msgId} {
+        allow get, list: if true;
+        allow create: if isValidId(msgId)
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 200
+          && incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 24;
+        allow update: if false;
+        allow delete: if isValidId(msgId) && isModerator();
+      }
+    }
+
+    // 37. HAH?! ARCADE — Per-Player Statistics & Separate Per-Game Ratings
+    match /arcade_player_statistics/{userId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin());
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 38. HAH?! ARCADE — Admin-Managed Word Bank (ID & EN)
+    match /arcade_word_bank/{wordId} {
+      allow get, list: if true;
+      allow create, update, delete: if isValidId(wordId) && isAdmin();
+    }
+
+    // 39. HAH?! ARCADE — Match / Player Reports
+    match /arcade_reports/{reportId} {
+      allow get, list: if isModerator() || isAdmin() || (isVerifiedUser() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isValidId(reportId) && isVerifiedUser()
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().details is string && incoming().details.size() <= 400;
+      allow update: if isValidId(reportId) && (isModerator() || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
+
+    function isValidBestRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'userId', 'username', 'avatarId', 'gameId', 'mode', 'categoryId', 'periodType', 'periodKey', 'metricType', 'bestScore', 'achievedAtMs', 'updatedAtMs', 'createdAtMs'])
+        && data.id == recordId
+        && isValidId(data.userId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.avatarId is string && data.avatarId.size() >= 1 && data.avatarId.size() <= 24
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 24
+        && data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 24
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 24
+        && data.periodType in ['all', 'daily', 'weekly', 'monthly']
+        && data.periodKey is string && data.periodKey.size() >= 1 && data.periodKey.size() <= 16
+        && data.metricType in ['score', 'rating', 'wins']
+        && data.bestScore is int
+        && (
+          (data.metricType == 'rating' && data.bestScore >= 100 && data.bestScore <= 3500)
+          || (data.metricType != 'rating' && data.bestScore >= 0 && data.bestScore <= 1000000)
+        )
+        && data.achievedAtMs is int && data.achievedAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && data.createdAtMs is int && data.createdAtMs >= 0;
+    }
+
+    // 40. ONE-ACCOUNT-ONE-BEST-RECORD — Authoritative Best Records Leaderboard
+    match /best_records/{recordId} {
+      allow get, list: if true;
+      allow create: if isValidId(recordId) && isVerifiedUser()
+        && isValidBestRecord(incoming(), recordId)
+        && (incoming().userId == request.auth.uid || isAdmin());
+      allow update: if isValidId(recordId) && isVerifiedUser()
+        && isValidBestRecord(incoming(), recordId)
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().userId == request.auth.uid
+            && incoming().gameId == existing().gameId
+            && incoming().mode == existing().mode
+            && incoming().categoryId == existing().categoryId
+            && incoming().periodType == existing().periodType
+            && incoming().periodKey == existing().periodKey
+            && (
+              incoming().metricType == 'rating'
+              || incoming().bestScore > existing().bestScore
+              || (incoming().bestScore == existing().bestScore && incoming().achievedAtMs <= existing().achievedAtMs)
+            )
+          )
+        );
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // 41. Best Record Admin Correction Audit Logs (Immutable)
+    match /best_record_changes/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin()
+        && incoming().recordId is string && incoming().recordId.size() >= 1 && incoming().recordId.size() <= 128
+        && incoming().userId is string && incoming().userId.size() >= 1 && incoming().userId.size() <= 128
+        && incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 240
+        && incoming().previousScore is int
+        && incoming().newScore is int && incoming().newScore >= 0 && incoming().newScore <= 1000000
+        && incoming().changedAtMs is int;
+      allow update, delete: if false;
+    }
+
+    // 42. Legacy Leaderboard Migration Backups (Immutable)
+    match /leaderboard_backups/{backupId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(backupId) && isAdmin()
+        && incoming().backupId == backupId
+        && incoming().totalEntries is int && incoming().totalEntries >= 0
+        && incoming().duplicateCount is int && incoming().duplicateCount >= 0
+        && incoming().createdAtMs is int;
+      allow update, delete: if false;
     }
   }
 }

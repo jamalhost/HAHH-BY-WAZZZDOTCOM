@@ -26,6 +26,7 @@ interface AppShellProps {
 
 const DESKTOP_NAV: Array<{ id: PageRoute; label: string }> = [
   { id: 'home', label: 'Beranda' },
+  { id: 'arcade', label: 'Arcade' },
   { id: 'modes', label: 'Mode' },
   { id: 'world', label: 'Dunia' },
   { id: 'community', label: 'Komunitas' },
@@ -50,7 +51,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onToggleSound,
   children,
 }) => {
-  const isPlaying = route === 'play' || route === 'watch';
+  const isPlaying = route === 'play' || route === 'watch' || route === 'tv';
 
   if (isPlaying) {
     return (
@@ -155,6 +156,13 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="flex items-center gap-5">
             <button
               type="button"
+              onClick={() => onNavigate('tv')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              HAH?! TV
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('messages')}
               className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
@@ -219,7 +227,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                 (route === 'results' ||
                   route === 'multiplayer' ||
                   route === 'world' ||
-                  route === 'bookmarks')) ||
+                  route === 'bookmarks' ||
+                  route === 'arcade' ||
+                  route === 'family')) ||
               (id === 'community' &&
                 (route === 'messages' || route === 'friends' || route === 'tournaments'));
             return (

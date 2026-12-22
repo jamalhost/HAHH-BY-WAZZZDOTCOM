@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  Film,
   Globe,
   HelpCircle,
   Moon,
@@ -16,6 +17,10 @@ import {
 import { PageRoute, PlayerProgress } from '../types';
 import { AppSettings } from '../game/storage';
 import { playCorrectSound } from '../game/sound';
+import {
+  getAutoplayIntroPreference,
+  setAutoplayIntroPreference,
+} from '../game/openingTimeline';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface SettingsPageProps {
@@ -29,6 +34,7 @@ interface SettingsPageProps {
   onResetProgress: () => void;
   onNavigate: (route: PageRoute) => void;
   onOpenTutorial?: () => void;
+  onOpenIntro?: () => void;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
@@ -42,8 +48,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onResetProgress,
   onNavigate,
   onOpenTutorial,
+  onOpenIntro,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [autoplayIntro, setAutoplayIntro] = useState(() => getAutoplayIntroPreference());
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -249,6 +257,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       {/* Help, Admin & Danger Zone */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+        {onOpenIntro && (
+          <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Film className="w-5 h-5 text-[#FF5C8A]" />
+              <div>
+                <p className="font-bold text-sm text-slate-900 dark:text-white">Video Opening Website</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Putar atau unduh video intro HAH?! (1280×720 .webm) dengan musik.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !autoplayIntro;
+                  setAutoplayIntro(next);
+                  setAutoplayIntroPreference(next);
+                }}
+                className={`rounded-xl text-xs font-bold px-3 py-2.5 cursor-pointer whitespace-nowrap ${
+                  autoplayIntro
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {autoplayIntro ? 'Auto: Aktif' : 'Auto: Mati'}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenIntro}
+                className="rounded-xl bg-[#FF5C8A] text-white text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+              >
+                Putar Video
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="p-5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <HelpCircle className="w-5 h-5 text-[#2563EB]" />

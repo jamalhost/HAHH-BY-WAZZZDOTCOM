@@ -194,9 +194,29 @@ export function loadLocalLeaderboard(): LocalScoreRow[] {
 
 export function addLocalLeaderboardRow(row: LocalScoreRow): LocalScoreRow[] {
   const existing = loadLocalLeaderboard();
-  const next = [row, ...existing]
-    .sort((a, b) => b.score - a.score)
+  const keyOf = (r: LocalScoreRow) =>
+    `${(r.displayName || 'pemain').trim().toLowerCase()}__${r.mode}__${r.mode === 'daily' ? r.dailyKey || '' : 'all'}`;
+
+  const map = new Map<string, LocalScoreRow>();
+  for (const r of [...existing, row]) {
+    const k = keyOf(r);
+    const prev = map.get(k);
+    if (
+      !prev ||
+      r.score > prev.score ||
+      (r.score === prev.score && Date.parse(r.playedAt) < Date.parse(prev.playedAt))
+    ) {
+      map.set(k, r);
+    }
+  }
+
+  const next = Array.from(map.values())
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return Date.parse(a.playedAt) - Date.parse(b.playedAt);
+    })
     .slice(0, 80);
+
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(next));

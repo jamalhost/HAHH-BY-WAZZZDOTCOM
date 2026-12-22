@@ -52,6 +52,7 @@ import {
   submitLeaderboardEntry,
   syncUserAccountDocs,
 } from './lib/firestoreService';
+import { submitBestRecordsForQuizRun } from './lib/bestRecordService';
 import {
   blockUser,
   createDefaultExtendedProfile,
@@ -76,8 +77,10 @@ import {
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { AppShell } from './components/AppShell';
 import { TutorialModal } from './components/TutorialModal';
+import { OpeningVideoModal } from './components/OpeningVideoModal';
 import { IncomingCallModal } from './components/IncomingCallModal';
 import { VoicePanel } from './components/VoicePanel';
+import { getAutoplayIntroPreference } from './game/openingTimeline';
 import { HomePage } from './pages/HomePage';
 import { ModesPage } from './pages/ModesPage';
 import { WorldChallengePage } from './pages/WorldChallengePage';
@@ -97,6 +100,8 @@ import { MessagesPage } from './pages/MessagesPage';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { WatchBroadcastPage } from './pages/WatchBroadcastPage';
 import { FamilyModePage } from './pages/FamilyModePage';
+import { ArcadeHubPage } from './pages/ArcadeHubPage';
+import { ArcadeTvPage } from './pages/ArcadeTvPage';
 
 interface ActiveSession {
   key: number;
@@ -127,6 +132,7 @@ export default function App() {
   const [incomingCall, setIncomingCall] = useState<VoiceCallRequest | null>(null);
   const [activeCallRoom, setActiveCallRoom] = useState<{ roomId: string; peerName: string } | null>(null);
   const [watchRoomId, setWatchRoomId] = useState<string>('');
+  const [tvBroadcastId, setTvBroadcastId] = useState<string>('');
   const [familyRoomCode, setFamilyRoomCode] = useState<string>('');
   const [profileModalUid, setProfileModalUid] = useState<string | null>(null);
   const [dmTargetProfile, setDmTargetProfile] = useState<ExtendedUserProfile | null>(null);
@@ -142,6 +148,7 @@ export default function App() {
   const [dailyCustomIds, setDailyCustomIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [openingOpen, setOpeningOpen] = useState(false);
 
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [lastSummary, setLastSummary] = useState<GameSessionSummary | null>(null);
@@ -398,8 +405,34 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
+  const openTv = useCallback((broadcastId = '') => {
+    const clean = broadcastId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+    setTvBroadcastId(clean);
+    setRoute('tv');
+    const targetPath = clean ? `/tv/watch/${clean}` : '/tv';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const syncRouteFromLocation = useCallback(() => {
     const path = window.location.pathname;
+    const tvWatchMatch = path.match(/^\/tv\/watch\/([A-Za-z0-9_-]{4,16})$/i);
+    if (tvWatchMatch) {
+      setTvBroadcastId(tvWatchMatch[1].toUpperCase());
+      setRoute('tv');
+      return true;
+    }
+    if (/^\/tv\/?$/i.test(path)) {
+      setTvBroadcastId('');
+      setRoute('tv');
+      return true;
+    }
+    if (/^\/arcade\/?$/i.test(path)) {
+      setRoute('arcade');
+      return true;
+    }
     const watchMatch = path.match(/^\/watch\/([A-Za-z0-9_-]{4,16})$/i);
     if (watchMatch) {
       setWatchRoomId(watchMatch[1].toUpperCase());
@@ -459,14 +492,30 @@ export default function App() {
         return;
       }
     }
+    if (params.get('intro') === '1') {
+      setOpeningOpen(true);
+      return;
+    }
     if (params.get('autostart') === '1') {
       startGame('solo', 'semua', 'semua');
+      return;
+    }
+    try {
+      if (getAutoplayIntroPreference() && !window.sessionStorage.getItem('hah_intro_shown')) {
+        window.sessionStorage.setItem('hah_intro_shown', '1');
+        setOpeningOpen(true);
+      }
+    } catch {
+      // ignore sessionStorage errors
     }
   }, [startGame, syncRouteFromLocation]);
 
   useEffect(() => {
     const onPopState = () => {
-      if (!syncRouteFromLocation() && (route === 'watch' || route === 'family')) {
+      if (
+        !syncRouteFromLocation() &&
+        (route === 'watch' || route === 'family' || route === 'arcade' || route === 'tv')
+      ) {
         setRoute('home');
       }
     };
@@ -496,6 +545,19 @@ export default function App() {
           durationSec: item.durationSec,
           dailyKey: item.dailyKey,
         });
+        await submitBestRecordsForQuizRun({
+          mode: item.mode,
+          categoryFilter: 'semua',
+          score: item.score,
+          correctCount: item.correctCount,
+          totalQuestions: item.totalQuestions,
+          maxCombo: item.maxCombo,
+          durationSec: item.durationSec,
+          username: progress.displayName,
+          avatarId: progress.avatarId,
+          dailyKey: item.dailyKey,
+          sourceMatchId: item.id,
+        }).catch(() => {});
         syncedCount += 1;
       } catch {
         remaining.push(item);
@@ -687,6 +749,28 @@ export default function App() {
         }
       }
 
+      // Authoritative ONE-ACCOUNT-ONE-BEST-RECORD update for ALL 7 modes (incl. world, speed, mix)
+      if (
+        activeSession.mode !== 'practice' &&
+        auth.currentUser &&
+        auth.currentUser.emailVerified &&
+        navigator.onLine
+      ) {
+        submitBestRecordsForQuizRun({
+          mode: activeSession.mode as 'solo' | 'daily' | 'survival' | 'trap' | 'speed' | 'mix' | 'world',
+          categoryFilter: activeSession.categoryFilter,
+          score,
+          correctCount,
+          totalQuestions,
+          maxCombo,
+          durationSec,
+          username: progress.displayName,
+          avatarId: progress.avatarId,
+          dailyKey: activeSession.dailyKey,
+          sourceMatchId: summaryId,
+        }).catch(() => {});
+      }
+
       const pendingItem = isGlobalMode
         ? {
             id: summaryId,
@@ -831,9 +915,16 @@ export default function App() {
 
   const handleNavigate = (nextRoute: PageRoute) => {
     playClickSound(settings.soundEnabled);
-    if (
+    if (nextRoute === 'arcade' && window.location.pathname !== '/arcade') {
+      window.history.pushState({}, '', '/arcade');
+    } else if (nextRoute === 'tv') {
+      openTv('');
+      return;
+    } else if (
       (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch')) ||
-      (route === 'family' && nextRoute !== 'family' && window.location.pathname.startsWith('/family'))
+      (route === 'family' && nextRoute !== 'family' && window.location.pathname.startsWith('/family')) ||
+      (route === 'arcade' && nextRoute !== 'arcade' && window.location.pathname.startsWith('/arcade')) ||
+      (route === 'tv' && window.location.pathname.startsWith('/tv'))
     ) {
       window.history.pushState({}, '', '/');
     }
@@ -938,6 +1029,7 @@ export default function App() {
             onStartGame={(m, c, d) => startGame(m, c || 'semua', d || 'semua')}
             onNavigate={handleNavigate}
             onOpenTutorial={() => setTutorialOpen(true)}
+            onOpenIntro={() => setOpeningOpen(true)}
             challengeBannerScore={challengeBannerScore}
           />
         )}
@@ -1073,6 +1165,29 @@ export default function App() {
           />
         )}
 
+        {route === 'arcade' && (
+          <ArcadeHubPage
+            user={user}
+            displayName={progress.displayName}
+            avatarId={progress.avatarId}
+            isOnline={isOnline}
+            onSignIn={handleSignIn}
+            onOpenTv={(id) => openTv(id || '')}
+            onOpenTournaments={() => handleNavigate('tournaments')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'tv' && (
+          <ArcadeTvPage
+            broadcastId={tvBroadcastId}
+            viewerName={progress.displayName}
+            onSelectBroadcast={(id) => openTv(id)}
+            onExit={() => handleNavigate('home')}
+            onOpenArcade={() => handleNavigate('arcade')}
+          />
+        )}
+
         {route === 'play' && activeSession && (
           <QuizPlayPage
             key={activeSession.key}
@@ -1121,6 +1236,8 @@ export default function App() {
           <LeaderboardPage
             localScores={localScores}
             isOnline={isOnline}
+            currentUserUid={user?.uid || ''}
+            currentDisplayName={progress.displayName}
             onStartPlay={(m) => {
               if (m === 'world') handleNavigate('world');
               else startGame(m, 'semua', 'semua');
@@ -1148,6 +1265,16 @@ export default function App() {
             progress={progress}
             isOnline={isOnline}
             onSignIn={handleSignIn}
+            onViewProfile={(uid) => setProfileModalUid(uid)}
+            onOpenMessage={(target) => {
+              setDmTargetProfile(target);
+              handleNavigate('messages');
+            }}
+            onStartVoiceCall={(target) => {
+              handleStartPrivateCall(target.uid, target.displayName, target.avatarId);
+            }}
+            onFriendshipsChanged={(acceptedUids) => setFriendUids(acceptedUids)}
+            onShowToast={showToast}
           />
         )}
 
@@ -1163,6 +1290,7 @@ export default function App() {
             onResetProgress={handleResetProgress}
             onNavigate={handleNavigate}
             onOpenTutorial={() => setTutorialOpen(true)}
+            onOpenIntro={() => setOpeningOpen(true)}
           />
         )}
 
@@ -1179,11 +1307,24 @@ export default function App() {
             onSignIn={handleSignIn}
             onRefreshRemoteData={loadRemotePublicData}
             onOpenWatch={openWatch}
+            onOpenTv={openTv}
+            onViewProfile={(uid) => setProfileModalUid(uid)}
           />
         )}
       </AppShell>
 
       <TutorialModal open={tutorialOpen} onClose={handleCloseTutorial} />
+
+      <OpeningVideoModal
+        open={openingOpen}
+        totalQuestionCount={allQuestions.length}
+        initialSoundEnabled={settings.soundEnabled}
+        onClose={() => setOpeningOpen(false)}
+        onStartQuiz={() => {
+          setOpeningOpen(false);
+          startGame('solo', 'semua', 'semua');
+        }}
+      />
 
       <PublicProfileModal
         targetUid={profileModalUid}
@@ -1196,32 +1337,50 @@ export default function App() {
             showToast('Masuk dulu untuk menambah teman.');
             return;
           }
-          await sendFriendRequest(
-            { uid: user.uid, displayName: progress.displayName, avatarId: progress.avatarId },
-            {
-              uid: target.uid,
-              displayName: target.displayName,
-              avatarId: target.avatarId,
-              friendCode: target.friendCode || '000000',
-              level: target.level,
-              xp: target.xp,
-              bestScore: target.bestScore || 0,
-              gamesPlayed: target.gamesPlayed || 0,
-              totalCorrect: target.totalCorrect || 0,
-              bestCombo: target.bestCombo || 0,
-              dailyStreak: target.dailyStreak || 0,
-              unlockedAchievements: target.unlockedAchievements || [],
+          try {
+            const status = await sendFriendRequest(
+              { uid: user.uid, displayName: progress.displayName, avatarId: progress.avatarId },
+              {
+                uid: target.uid,
+                displayName: target.displayName,
+                avatarId: target.avatarId,
+                friendCode: target.friendCode || '000000',
+                level: target.level,
+                xp: target.xp,
+                bestScore: target.bestScore || 0,
+                gamesPlayed: target.gamesPlayed || 0,
+                totalCorrect: target.totalCorrect || 0,
+                bestCombo: target.bestCombo || 0,
+                dailyStreak: target.dailyStreak || 0,
+                unlockedAchievements: target.unlockedAchievements || [],
+              }
+            );
+            if (status === 'sent') {
+              showToast(`Permintaan teman dikirim ke ${target.displayName}.`);
+            } else if (status === 'already_friends') {
+              showToast(`Kamu sudah berteman dengan ${target.displayName}.`);
+            } else if (status === 'already_sent') {
+              showToast(`Permintaan ke ${target.displayName} sudah terkirim.`);
+            } else if (status === 'incoming_exists') {
+              showToast(`${target.displayName} sudah mengajak berteman. Cek menu Teman!`);
+            } else {
+              showToast('Tidak bisa menambahkan akunmu sendiri.');
             }
-          ).catch(() => {});
-          showToast(`Permintaan teman dikirim ke ${target.displayName}.`);
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Gagal mengirim permintaan teman.');
+          }
         }}
         onRemoveFriend={async (targetUid) => {
           if (!user) return;
-          const sorted = [user.uid, targetUid].sort();
-          const docId = `${sorted[0].slice(0, 24)}_${sorted[1].slice(0, 24)}`;
-          await removeFriendship(docId).catch(() => {});
-          setFriendUids((prev) => prev.filter((id) => id !== targetUid));
-          showToast('Teman dihapus.');
+          try {
+            const sorted = [user.uid, targetUid].sort();
+            const docId = `${sorted[0].slice(0, 24)}_${sorted[1].slice(0, 24)}`;
+            await removeFriendship(docId);
+            setFriendUids((prev) => prev.filter((id) => id !== targetUid));
+            showToast('Teman dihapus.');
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Gagal menghapus teman.');
+          }
         }}
         onOpenMessage={(target) => {
           setDmTargetProfile(target);
