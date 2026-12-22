@@ -63,7 +63,7 @@ export const PLAYROOM_GAMES: PlayroomGameDef[] = [
   {
     id: 'quiz',
     name: 'HAH?! Quiz Party',
-    tagline: 'Show kuis 8 pemain pakai bank 6.132+ soal HAH?!',
+    tagline: 'Show kuis 8 pemain pakai bank 14.600+ soal HAH?!',
     description:
       'TV menampilkan pertanyaan, opsi, timer, dan leaderboard. Smartphone menjadi tombol A/B/C/D cepat dengan bonus kecepatan!',
     category: 'brain',

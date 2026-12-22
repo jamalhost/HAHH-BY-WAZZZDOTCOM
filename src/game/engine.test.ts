@@ -28,7 +28,7 @@ test('local question bank has at least 200 unique valid Indonesian questions', (
     assert.ok(q.timeLimit >= 5 && q.timeLimit <= 30, `Unreasonable timeLimit on ${q.id}`);
     categories.add(q.category);
   }
-  assert.equal(categories.size, 12, 'Expected all 12 categories to be populated');
+  assert.equal(categories.size, 13, 'Expected all 13 categories (including inggris) to be populated');
 });
 
 test('scoring gives 100 base, up to 50 speed bonus, 50 at 3-combo, 100 at 5-combo', () => {

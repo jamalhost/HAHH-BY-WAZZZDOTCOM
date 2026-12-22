@@ -73,7 +73,7 @@
         "options": { "type": "array" },
         "correctIndex": { "type": "integer" },
         "explanation": { "type": "string", "minLength": 3, "maxLength": 360 },
-        "category": { "type": "string", "enum": ["logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata", "sains", "sejarah", "matematika", "random"] },
+        "category": { "type": "string", "enum": ["logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata", "sains", "sejarah", "matematika", "random", "inggris"] },
         "difficulty": { "type": "string", "enum": ["mudah", "sedang", "sulit"] },
         "timeLimit": { "type": "integer" },
         "isTrap": { "type": "boolean" },
@@ -158,7 +158,7 @@
         "mode": { "type": "string", "enum": ["duel", "party"] },
         "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "hostName": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "category": { "type": "string", "enum": ["semua", "logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata", "sains", "sejarah", "matematika", "random"] },
+        "category": { "type": "string", "enum": ["semua", "logika", "absurd", "budaya", "meme", "observasi", "refleks", "umum", "kata", "sains", "sejarah", "matematika", "random", "inggris"] },
         "difficulty": { "type": "string", "enum": ["semua", "mudah", "sedang", "sulit"] },
         "questionIds": { "type": "array" },
         "questionCount": { "type": "integer" },
@@ -396,6 +396,22 @@
     "/playroom_reports/{reportId}": {
       "schema": { "type": "object" },
       "description": "Player and room reports submitted from HAH?! PLAYROOM."
+    },
+    "/arcade_matches/{matchId}/messages/{msgId}": {
+      "schema": { "type": "object" },
+      "description": "Real-time chat messages inside HAH?! ARCADE Party rooms."
+    },
+    "/banned_users/{targetUid}": {
+      "schema": { "type": "object" },
+      "description": "Temporary or permanent player bans enforced by admins and moderators."
+    },
+    "/kicked_users/{targetUid}": {
+      "schema": { "type": "object" },
+      "description": "Real-time session kick signals issued by admins and moderators."
+    },
+    "/user_titles/{targetUid}": {
+      "schema": { "type": "object" },
+      "description": "Custom display title badges assigned by admins to players and admins."
     }
   }
 }

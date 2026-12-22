@@ -301,7 +301,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               Pilih Cara Mainmu
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Mulai dari 12 kategori kuis sampai tebak bendera seluruh dunia.
+              Mulai dari 13 kategori kuis sampai tebak bendera seluruh dunia.
             </p>
           </div>
           <button
@@ -337,7 +337,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 Solo Quiz
               </h3>
               <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 flex-1">
-                Campuran 12 kategori dengan tingkat kesulitan bertahap dan bonus kecepatan.
+                Campuran 13 kategori dengan tingkat kesulitan bertahap dan bonus kecepatan.
               </p>
               <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-[#2563EB] dark:text-[#FACC15]">
                 <Zap className="w-4 h-4" />

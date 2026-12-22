@@ -23,6 +23,7 @@ import {
   fetchProfilePhoto,
   unblockUser,
 } from '../lib/socialService';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { submitChatReport } from '../lib/chatService';
 import { AvatarBadge } from '../components/AvatarBadge';
 
@@ -197,8 +198,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                 online={profile.visibility?.onlineStatus !== false ? profile.isOnline : undefined}
               />
               <div className="min-w-0 flex-1">
-                <p className="font-display font-extrabold text-xl text-slate-900 dark:text-white truncate">
-                  {profile.displayName}
+                <p className="font-display font-extrabold text-xl text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                  <span className="truncate">{profile.displayName}</span>
+                  <PlayerTitleBadge uid={profile.uid} />
                 </p>
                 <p className="text-xs font-bold text-[#2563EB]">@{profile.username}</p>
                 <p className="text-xs text-slate-500 mt-0.5">

@@ -45,8 +45,8 @@ export const OPENING_FEATURES: OpeningFeatureCard[] = [
   {
     id: 'questions',
     eyebrow: 'GAK BAKAL BOSEN',
-    title: '6.132+ SOAL SERU',
-    subtitle: 'Dari tebak receh, logika, sains sampe budaya pop Indo!',
+    title: '14.600+ SOAL SERU',
+    subtitle: 'Logika, sains, budaya +62, sampe Bahasa Inggris!',
     bgHex: '#2563EB',
     accentHex: '#FACC15',
     badgeText: 'OFFLINE & ONLINE',
@@ -124,7 +124,7 @@ export function easeOutBack(t: number, overshoot = 1.70158): number {
 }
 
 export function formatQuestionCountLabel(count: number): string {
-  const safe = Number.isFinite(count) && count > 0 ? Math.floor(count) : 6132;
+  const safe = Number.isFinite(count) && count > 0 ? Math.floor(count) : 14632;
   return `${safe.toLocaleString('id-ID')}+ SOAL SERU`;
 }
 

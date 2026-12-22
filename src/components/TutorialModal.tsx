@@ -10,7 +10,7 @@ const STEPS = [
   {
     Icon: Zap,
     color: 'bg-[#2563EB] text-white',
-    title: 'Pilih Mode & 1.000+ Soal',
+    title: 'Pilih Mode & 14.600+ Soal',
     body: 'Main Solo santai, Speed Quiz super cepat, Mode Jebakan penuh plot twist, atau pilih kategori spesifik dengan opsi tanpa timer untuk latihan.',
   },
   {

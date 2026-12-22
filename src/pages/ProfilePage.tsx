@@ -19,6 +19,7 @@ import {
 } from '../types/social';
 import { ACHIEVEMENTS, AVATAR_OPTIONS, computeLevelFromXp } from '../game/engine';
 import { validateBio, validateExternalUrl, validateUsername } from '../game/socialValidation';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import {
   createDefaultExtendedProfile,
   deleteMyAccountRecords,
@@ -149,8 +150,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                 {user ? 'Akun Google Terhubung' : 'Mode Tamu (Lokal)'}
               </p>
-              <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white">
-                {progress.displayName}
+              <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                <span>{progress.displayName}</span>
+                <PlayerTitleBadge uid={user?.uid} />
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Level {levelInfo.level} · {levelInfo.title}

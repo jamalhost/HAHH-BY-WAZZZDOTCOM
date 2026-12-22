@@ -29,6 +29,7 @@ import {
   ArcadePlayerStatsDoc,
   ArcadeQueueEntry,
   ArcadeReportDoc,
+  ArcadeRoomChatMessage,
   ArcadeWordEntry,
 } from '../types/arcade';
 import { computeEloDelta, DEFAULT_ARCADE_RATING } from '../arcade/registry';
@@ -104,6 +105,8 @@ export async function createArcadeMatch(params: {
   timerControl?: string;
   isPublic?: boolean;
   variant?: string;
+  maxRounds?: number;
+  roundDurationSec?: number;
 }): Promise<ArcadeMatchDoc> {
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     throw new Error('Silakan masuk dengan akun Google terlebih dahulu untuk bermain online.');
@@ -141,7 +144,9 @@ export async function createArcadeMatch(params: {
     baseTimeMs,
     incrementMs,
     roundNumber: 1,
-    maxRounds: params.mode === 'party' ? 3 : 1,
+    maxRounds: params.maxRounds ?? (params.mode === 'party' ? 3 : 1),
+    roundDurationSec: params.roundDurationSec ?? 60,
+    roundFinishedUids: [],
     stateJson: buildInitialMatchStateJson(params.gameId, params.variant),
     moveHistory: [],
     lastMoveText: '',
@@ -257,6 +262,7 @@ export async function updateArcadeMatchState(
     | 'winReason'
     | 'players'
     | 'roundNumber'
+    | 'roundFinishedUids'
     | 'broadcastId'
     | 'turnStartedAtMs'
   >>
@@ -264,6 +270,199 @@ export async function updateArcadeMatchState(
   await updateDoc(doc(db, 'arcade_matches', matchId), {
     ...patch,
     updatedAtMs: Date.now(),
+  });
+}
+
+// ======================== ARCADE PARTY ROOM HELPERS ========================
+export async function fetchPublicPartyRooms(gameId?: ArcadeGameId): Promise<ArcadeMatchDoc[]> {
+  try {
+    const constraints = gameId
+      ? [
+          where('isPublic', '==', true),
+          where('mode', '==', 'party'),
+          where('gameId', '==', gameId),
+          where('status', '==', 'waiting'),
+          limit(20),
+        ]
+      : [
+          where('isPublic', '==', true),
+          where('mode', '==', 'party'),
+          where('status', '==', 'waiting'),
+          limit(25),
+        ];
+    const snap = await getDocs(query(collection(db, 'arcade_matches'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as ArcadeMatchDoc)
+      .filter((m) => m.playerUids.length < m.maxPlayers)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  } catch {
+    return [];
+  }
+}
+
+export async function toggleArcadePlayerReady(
+  matchId: string,
+  uid: string,
+  ready: boolean
+): Promise<void> {
+  const ref = doc(db, 'arcade_matches', matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const match = snap.data() as ArcadeMatchDoc;
+    if (!match.players[uid]) return;
+    tx.update(ref, {
+      [`players.${uid}.ready`]: ready,
+      [`players.${uid}.lastSeenMs`]: Date.now(),
+      updatedAtMs: Date.now(),
+    });
+  });
+}
+
+export async function kickArcadePlayer(matchId: string, targetUid: string): Promise<void> {
+  const ref = doc(db, 'arcade_matches', matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const match = snap.data() as ArcadeMatchDoc;
+    if (match.hostUid === targetUid) return;
+    if (!match.playerUids.includes(targetUid)) return;
+    const nextUids = match.playerUids.filter((id) => id !== targetUid);
+    const nextPlayers = { ...match.players };
+    delete nextPlayers[targetUid];
+    tx.update(ref, {
+      playerUids: nextUids,
+      players: nextPlayers,
+      updatedAtMs: Date.now(),
+    });
+  });
+}
+
+export async function submitArcadePartyScore(
+  matchId: string,
+  uid: string,
+  scoreToAdd: number,
+  markRoundFinished: boolean
+): Promise<ArcadeMatchDoc | null> {
+  const ref = doc(db, 'arcade_matches', matchId);
+  return await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const match = snap.data() as ArcadeMatchDoc;
+    const player = match.players[uid];
+    if (!player) return match;
+    const safeDelta = Math.max(0, Math.round(scoreToAdd || 0));
+    const nextScore = Math.max(0, (player.score || 0) + safeDelta);
+    const prevFinished = Array.isArray(match.roundFinishedUids) ? match.roundFinishedUids : [];
+    const nextFinished =
+      markRoundFinished && !prevFinished.includes(uid) ? [...prevFinished, uid] : prevFinished;
+
+    const nextPlayers = {
+      ...match.players,
+      [uid]: {
+        ...player,
+        score: nextScore,
+        lastSeenMs: Date.now(),
+      },
+    };
+    tx.update(ref, {
+      players: nextPlayers,
+      roundFinishedUids: nextFinished,
+      lastMoveText: `${player.displayName} mencatat +${safeDelta} poin`,
+      updatedAtMs: Date.now(),
+    });
+    return {
+      ...match,
+      players: nextPlayers,
+      roundFinishedUids: nextFinished,
+    };
+  });
+}
+
+export async function advanceArcadePartyRound(matchId: string): Promise<void> {
+  const ref = doc(db, 'arcade_matches', matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const match = snap.data() as ArcadeMatchDoc;
+    if (match.roundNumber >= match.maxRounds) {
+      const sorted = Object.values(match.players).sort((a, b) => (b.score || 0) - (a.score || 0));
+      const top = sorted[0];
+      const second = sorted[1];
+      const winnerUid = top && second && top.score === second.score ? 'draw' : top?.uid || 'draw';
+      tx.update(ref, {
+        status: 'finished',
+        winnerUid,
+        winReason: winnerUid === 'draw' ? 'Skor seri!' : `Juara Party: ${top?.displayName || ''}`,
+        updatedAtMs: Date.now(),
+      });
+    } else {
+      tx.update(ref, {
+        roundNumber: match.roundNumber + 1,
+        roundFinishedUids: [],
+        turnStartedAtMs: Date.now(),
+        lastMoveText: `Ronde ${match.roundNumber + 1} dimulai!`,
+        updatedAtMs: Date.now(),
+      });
+    }
+  });
+}
+
+export async function restartArcadePartyMatch(matchId: string): Promise<void> {
+  const ref = doc(db, 'arcade_matches', matchId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const match = snap.data() as ArcadeMatchDoc;
+    const resetPlayers: Record<string, ArcadeMatchPlayer> = {};
+    for (const [uid, p] of Object.entries(match.players)) {
+      resetPlayers[uid] = { ...p, score: 0, ready: uid === match.hostUid ? true : p.ready };
+    }
+    tx.update(ref, {
+      status: 'waiting',
+      roundNumber: 1,
+      roundFinishedUids: [],
+      winnerUid: '',
+      winReason: '',
+      players: resetPlayers,
+      stateJson: buildInitialMatchStateJson(match.gameId),
+      lastMoveText: 'Room siap untuk Party baru!',
+      turnStartedAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    });
+  });
+}
+
+export function subscribeArcadeRoomChat(
+  matchId: string,
+  cb: (msgs: ArcadeRoomChatMessage[]) => void
+): () => void {
+  return onSnapshot(
+    query(
+      collection(db, 'arcade_matches', matchId, 'messages'),
+      orderBy('createdAtMs', 'asc'),
+      limit(60)
+    ),
+    (snap) => {
+      cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArcadeRoomChatMessage, 'id'>) })));
+    },
+    () => cb([])
+  );
+}
+
+export async function sendArcadeRoomChat(
+  matchId: string,
+  senderName: string,
+  text: string
+): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return;
+  const clean = text.trim().slice(0, 220);
+  if (!clean) return;
+  await addDoc(collection(db, 'arcade_matches', matchId, 'messages'), {
+    senderUid: auth.currentUser.uid,
+    senderName: (senderName || 'Pemain').slice(0, 32),
+    text: clean,
+    createdAtMs: Date.now(),
   });
 }
 

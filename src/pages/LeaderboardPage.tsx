@@ -23,6 +23,7 @@ import {
 } from '../game/bestRecords';
 import { CATEGORY_META } from '../game/engine';
 import { LocalScoreRow } from '../game/storage';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { fetchBestRecordsLeaderboard } from '../lib/bestRecordService';
 import { ARCADE_GAMES } from '../arcade/registry';
 import { AvatarBadge } from '../components/AvatarBadge';
@@ -554,10 +555,11 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                           <div className="flex items-center gap-3 min-w-0">
                             <AvatarBadge avatarId={entry.avatarId} size="sm" />
                             <div className="min-w-0">
-                              <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                                {entry.username}
+                              <p className="font-bold text-sm text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                                <span className="truncate">{entry.username}</span>
+                                <PlayerTitleBadge uid={entry.userId} />
                                 {isMe && (
-                                  <span className="ml-1.5 text-[11px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
+                                  <span className="text-[11px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
                                     (Kamu)
                                   </span>
                                 )}

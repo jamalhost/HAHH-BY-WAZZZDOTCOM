@@ -65,7 +65,7 @@ service cloud.firestore {
     }
 
     function isValidCategory(cat) {
-      return cat in ['logika', 'absurd', 'budaya', 'meme', 'observasi', 'refleks', 'umum', 'kata', 'sains', 'sejarah', 'matematika', 'random'];
+      return cat in ['logika', 'absurd', 'budaya', 'meme', 'observasi', 'refleks', 'umum', 'kata', 'sains', 'sejarah', 'matematika', 'random', 'inggris'];
     }
 
     function isValidCategoryFilter(cat) {
@@ -541,11 +541,17 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() && iso is string && iso.size() == 2 && iso.matches('^[a-z]{2}$');
     }
 
-    // 12. Global App Settings
+    // 12. Global App Settings & Admin Control Center
     match /appSettings/{docId} {
-      allow get: if docId == 'main';
+      allow get: if docId == 'main' || docId == 'controls';
       allow list: if isAdmin();
-      allow create, update: if isSuperAdmin() && docId == 'main' && isValidAppSettings(incoming());
+      allow create, update: if isSuperAdmin() && (
+        (docId == 'main' && isValidAppSettings(incoming()))
+        || (docId == 'controls'
+          && incoming().website is map
+          && incoming().website.status in ['open', 'maintenance']
+          && incoming().updatedAtMs is int)
+      );
       allow delete: if false;
     }
 
@@ -933,6 +939,18 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['playerUids', 'players', 'status', 'turnStartedAtMs', 'updatedAtMs']))
       );
       allow delete: if isValidId(matchId) && (isSuperAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
+
+      match /messages/{msgId} {
+        allow get, list: if isValidId(matchId) && isSignedIn();
+        allow create: if isValidId(matchId) && isValidId(msgId) && isVerifiedUser()
+          && incoming().senderUid == request.auth.uid
+          && incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 32
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 220
+          && incoming().createdAtMs is int;
+        allow update: if false;
+        allow delete: if isValidId(matchId) && isValidId(msgId)
+          && (isModerator() || (isVerifiedUser() && existing().senderUid == request.auth.uid));
+      }
     }
 
     // 34. HAH?! ARCADE — Match Results (Idempotent by matchId)
@@ -1130,6 +1148,50 @@ service cloud.firestore {
       allow update: if isValidId(reportId) && (isModerator() || isAdmin())
         && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
+
+    // 47. Banned Users (Admin/Moderator enforcement)
+    match /banned_users/{targetUid} {
+      allow get: if isValidId(targetUid) && (isOwner(targetUid) || isModerator());
+      allow list: if isModerator();
+      allow create, update: if isValidId(targetUid) && isModerator()
+        && incoming().uid == targetUid
+        && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 32
+        && incoming().reason is string && incoming().reason.size() <= 220
+        && incoming().permanent is bool
+        && incoming().expiresAtMs is int
+        && incoming().bannedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(targetUid) && isModerator();
+    }
+
+    // 48. Kicked Users (Real-time kick signal issued by Admin/Moderator)
+    match /kicked_users/{targetUid} {
+      allow get: if isValidId(targetUid) && (isOwner(targetUid) || isModerator());
+      allow list: if isModerator();
+      allow create, update: if isValidId(targetUid) && isModerator()
+        && incoming().uid == targetUid
+        && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 32
+        && incoming().reason is string && incoming().reason.size() <= 200
+        && incoming().kickedAtMs is int
+        && incoming().kickedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(targetUid) && isModerator();
+    }
+
+    // 49. Custom Player & Admin Titles (Public read, Admin write)
+    match /user_titles/{targetUid} {
+      allow get, list: if true;
+      allow create, update: if isValidId(targetUid) && isAdmin()
+        && incoming().uid == targetUid
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 24
+        && incoming().color is string && incoming().color.matches('^#[0-9A-Fa-f]{6}$')
+        && incoming().bgColor is string && incoming().bgColor.matches('^#[0-9A-Fa-f]{6}$')
+        && incoming().icon is string && incoming().icon.size() <= 24
+        && incoming().visible is bool
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(targetUid) && isAdmin();
     }
   }
 }

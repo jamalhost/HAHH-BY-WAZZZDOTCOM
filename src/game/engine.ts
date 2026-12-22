@@ -142,6 +142,17 @@ export const CATEGORY_META: Record<CategoryId, CategoryMeta> = {
     active: true,
     order: 12,
   },
+  inggris: {
+    id: 'inggris',
+    name: 'Bahasa Inggris',
+    shortName: 'Inggris',
+    description: 'Kosakata EN–ID, grammar, tenses, irregular verbs, idiom, sinonim & antonim.',
+    color: '#0284C7',
+    bgClass: 'bg-sky-50 dark:bg-sky-950/60',
+    textClass: 'text-sky-700 dark:text-sky-300',
+    active: true,
+    order: 13,
+  },
 };
 
 export const AVATAR_OPTIONS = [

@@ -74,6 +74,22 @@ import {
   ExtendedUserProfile,
   VoiceCallRequest,
 } from './types/social';
+import {
+  AdminControlSettingsDoc,
+  BannedUserDoc,
+  DEFAULT_CONTROL_SETTINGS,
+  UserTitleDoc,
+  isBanCurrentlyActive,
+  isLockBlocking,
+} from './types/adminControl';
+import {
+  subscribeAdminControls,
+  subscribeAllUserTitles,
+  subscribeMyBanStatus,
+  subscribeMyKickSignal,
+} from './lib/adminControlService';
+import { fetchMyMuteStatus } from './lib/socialService';
+import { UserTitlesProvider } from './components/PlayerTitleBadge';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { AppShell } from './components/AppShell';
 import { TutorialModal } from './components/TutorialModal';
@@ -158,6 +174,15 @@ export default function App() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
 
+  // Admin Control Center live state (locks, bans, mutes, titles)
+  const [controlSettings, setControlSettings] = useState<AdminControlSettingsDoc>(
+    DEFAULT_CONTROL_SETTINGS
+  );
+  const [userTitles, setUserTitles] = useState<Record<string, UserTitleDoc>>({});
+  const [myBan, setMyBan] = useState<BannedUserDoc | null>(null);
+  const [myMuted, setMyMuted] = useState(false);
+  const handledKickTsRef = useRef<number>(Date.now());
+
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [lastSummary, setLastSummary] = useState<GameSessionSummary | null>(null);
   const [lastQuestions, setLastQuestions] = useState<Question[]>([]);
@@ -235,17 +260,42 @@ export default function App() {
       setActiveEvent(live);
     });
 
+    const unsubControls = subscribeAdminControls(setControlSettings);
+    const unsubTitles = subscribeAllUserTitles(setUserTitles);
+
     let unsubCalls: (() => void) | null = null;
+    let unsubBan: (() => void) | null = null;
+    let unsubKick: (() => void) | null = null;
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (unsubCalls) {
         unsubCalls();
         unsubCalls = null;
       }
+      if (unsubBan) {
+        unsubBan();
+        unsubBan = null;
+      }
+      if (unsubKick) {
+        unsubKick();
+        unsubKick = null;
+      }
       if (nextUser) {
         const role = await getUserAdminRole(nextUser.uid, nextUser.email, nextUser.emailVerified);
         setAdminRole(role);
         setIsAdmin(role !== 'user');
+
+        unsubBan = subscribeMyBanStatus(nextUser.uid, setMyBan);
+        unsubKick = subscribeMyKickSignal(nextUser.uid, (kick) => {
+          if (kick && kick.kickedAtMs > handledKickTsRef.current) {
+            handledKickTsRef.current = kick.kickedAtMs;
+            setRoute('home');
+            showToast(`Kamu dikeluarkan oleh admin: ${kick.reason}`);
+          }
+        });
+        fetchMyMuteStatus(nextUser.uid)
+          .then((m) => setMyMuted(Boolean(m)))
+          .catch(() => setMyMuted(false));
 
         const existing = await fetchExtendedProfile(nextUser.uid);
         if (existing) {
@@ -285,6 +335,8 @@ export default function App() {
         setIncomingCall(null);
         setBlockedIds([]);
         setFriendUids([]);
+        setMyBan(null);
+        setMyMuted(false);
       }
       setAuthReady(true);
     });
@@ -299,7 +351,11 @@ export default function App() {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       unsubEvents();
+      unsubControls();
+      unsubTitles();
       if (unsubCalls) unsubCalls();
+      if (unsubBan) unsubBan();
+      if (unsubKick) unsubKick();
       unsub();
     };
   }, [loadRemotePublicData]);
@@ -312,6 +368,16 @@ export default function App() {
       difficulty: Difficulty | 'semua' = 'semua',
       options?: { count?: 5 | 10 | 15 | 20 | 30; untimed?: boolean; customQuestions?: Question[] }
     ) => {
+      if (!isAdmin) {
+        const lock = controlSettings.modes[mode];
+        if (isLockBlocking(lock)) {
+          showToast(
+            lock.message?.trim() ||
+              `Mode ${mode.toUpperCase()} sedang ${lock.status === 'closed' ? 'ditutup' : 'dalam pemeliharaan'} oleh admin.`
+          );
+          return;
+        }
+      }
       playClickSound(settings.soundEnabled);
       const todayKey = getTodayKey();
       const desiredCount =
@@ -362,12 +428,20 @@ export default function App() {
       setRoute('play');
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [allQuestions, dailyCustomIds, progress, remoteSettings?.defaultDailyCount, settings.soundEnabled]
+    [allQuestions, dailyCustomIds, progress, remoteSettings?.defaultDailyCount, settings.soundEnabled, isAdmin, controlSettings.modes, showToast]
   );
 
   // Start World Challenge session
   const startWorldGame = useCallback(
     (config: WorldSessionConfig) => {
+      if (!isAdmin && isLockBlocking(controlSettings.modes.world)) {
+        const lock = controlSettings.modes.world;
+        showToast(
+          lock.message?.trim() ||
+            `World Challenge sedang ${lock.status === 'closed' ? 'ditutup' : 'dalam pemeliharaan'} oleh admin.`
+        );
+        return;
+      }
       playClickSound(settings.soundEnabled);
       const built = buildWorldChallengeQuestions(allCountries, config);
       if (built.length === 0) {
@@ -388,7 +462,7 @@ export default function App() {
       setRoute('play');
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [allCountries, settings.soundEnabled, showToast]
+    [allCountries, settings.soundEnabled, showToast, isAdmin, controlSettings.modes]
   );
 
   const openWatch = useCallback((roomId = '') => {
@@ -1062,8 +1136,68 @@ export default function App() {
     });
   };
 
+  const websiteLockedForUser = !isAdmin && controlSettings.website.status === 'maintenance';
+  const activeBanForUser = !isAdmin && isBanCurrentlyActive(myBan);
+  const currentPageLock =
+    !isAdmin && route !== 'home' && route !== 'admin' && route !== 'settings'
+      ? controlSettings.pages[route]
+      : undefined;
+  const pageLocked = isLockBlocking(currentPageLock);
+
+  if (activeBanForUser && myBan) {
+    return (
+      <div className="min-h-screen bg-[#0B1120] text-white flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl bg-slate-900 border-2 border-rose-500 p-8 text-center space-y-4">
+          <p className="text-xs font-extrabold uppercase tracking-widest text-rose-400">
+            Akun Dibatasi
+          </p>
+          <h1 className="font-display font-extrabold text-2xl">Akun Kamu Sedang Di-Ban</h1>
+          <p className="text-sm text-slate-300">
+            Alasan: <strong>{myBan.reason}</strong>
+          </p>
+          <p className="text-xs text-slate-400">
+            {myBan.permanent
+              ? 'Durasi: Permanen'
+              : `Berakhir pada: ${new Date(myBan.expiresAtMs).toLocaleString('id-ID')}`}
+          </p>
+          <button
+            type="button"
+            onClick={() => signOut(auth).catch(() => {})}
+            className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm py-3 cursor-pointer"
+          >
+            Keluar Akun
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
+    <UserTitlesProvider value={userTitles}>
     <MotionConfig reducedMotion={settings.animationsEnabled ? 'user' : 'always'}>
+      {websiteLockedForUser && route !== 'admin' ? (
+        <div className="min-h-screen bg-[#0B1120] text-white flex items-center justify-center p-6">
+          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border-2 border-[#FACC15] p-8 text-center space-y-4 shadow-2xl">
+            <p className="font-display font-extrabold text-4xl text-[#FACC15]">HAH?!</p>
+            <h1 className="font-display font-extrabold text-2xl">Website Sedang Maintenance</h1>
+            <p className="text-sm text-slate-300">
+              {controlSettings.website.message ||
+                'Kami sedang melakukan pembaruan agar permainan makin seru. Silakan kembali sebentar lagi!'}
+            </p>
+            <div className="pt-2 flex flex-wrap justify-center gap-2">
+              {!user && (
+                <button
+                  type="button"
+                  onClick={handleSignIn}
+                  className="rounded-xl bg-[#2563EB] text-white text-xs font-bold px-4 py-2.5 cursor-pointer"
+                >
+                  Login Admin
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
       <AppShell
         route={route}
         onNavigate={handleNavigate}
@@ -1088,6 +1222,25 @@ export default function App() {
           </div>
         )}
 
+        {pageLocked && currentPageLock && (
+          <div className="mb-6 rounded-3xl bg-white dark:bg-slate-900 border-2 border-amber-500 p-8 text-center space-y-4">
+            <h2 className="font-display font-extrabold text-2xl">
+              Halaman Ini Sedang {currentPageLock.status === 'closed' ? 'Ditutup' : 'Maintenance'}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+              {currentPageLock.message ||
+                'Admin sedang menonaktifkan atau memperbarui halaman ini sementara waktu.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => handleNavigate('home')}
+              className="rounded-xl bg-[#2563EB] text-white text-sm font-bold px-5 py-2.5 cursor-pointer"
+            >
+              Kembali ke Beranda
+            </button>
+          </div>
+        )}
+
         {route === 'home' && (
           <HomePage
             progress={progress}
@@ -1103,7 +1256,7 @@ export default function App() {
           />
         )}
 
-        {route === 'modes' && (
+        {route === 'modes' && !pageLocked && (
           <ModesPage
             progress={progress}
             isOnline={isOnline}
@@ -1116,7 +1269,7 @@ export default function App() {
           />
         )}
 
-        {route === 'world' && (
+        {route === 'world' && !pageLocked && (
           <WorldChallengePage
             countries={allCountries}
             bestWorldScore={progress.bestByMode.world ?? 0}
@@ -1125,7 +1278,7 @@ export default function App() {
           />
         )}
 
-        {route === 'bookmarks' && (
+        {route === 'bookmarks' && !pageLocked && (
           <BookmarksPage
             allQuestions={allQuestions}
             bookmarkedIds={progress.bookmarkedIds}
@@ -1148,7 +1301,7 @@ export default function App() {
           />
         )}
 
-        {route === 'multiplayer' && (
+        {route === 'multiplayer' && !pageLocked && (
           <MultiplayerPage
             user={user}
             progress={progress}
@@ -1167,7 +1320,7 @@ export default function App() {
           />
         )}
 
-        {route === 'community' && (
+        {route === 'community' && !pageLocked && (
           <CommunityPage
             user={user}
             progress={progress}
@@ -1184,7 +1337,7 @@ export default function App() {
           />
         )}
 
-        {route === 'messages' && (
+        {route === 'messages' && !pageLocked && (
           <MessagesPage
             user={user}
             progress={progress}
@@ -1197,7 +1350,7 @@ export default function App() {
           />
         )}
 
-        {route === 'tournaments' && (
+        {route === 'tournaments' && !pageLocked && (
           <TournamentsPage
             user={user}
             progress={progress}
@@ -1210,7 +1363,7 @@ export default function App() {
           />
         )}
 
-        {route === 'watch' && (
+        {route === 'watch' && !pageLocked && (
           <WatchBroadcastPage
             roomId={watchRoomId}
             allQuestions={allQuestions}
@@ -1223,7 +1376,7 @@ export default function App() {
           />
         )}
 
-        {route === 'family' && (
+        {route === 'family' && !pageLocked && (
           <FamilyModePage
             allQuestions={allQuestions}
             progress={progress}
@@ -1234,20 +1387,23 @@ export default function App() {
           />
         )}
 
-        {route === 'arcade' && (
+        {route === 'arcade' && !pageLocked && (
           <ArcadeHubPage
             user={user}
             displayName={progress.displayName}
             avatarId={progress.avatarId}
             isOnline={isOnline}
+            isMuted={myMuted}
+            arcadeGameLocks={isAdmin ? undefined : controlSettings.arcadeGames}
             onSignIn={handleSignIn}
             onOpenTv={(id) => openTv(id || '')}
             onOpenTournaments={() => handleNavigate('tournaments')}
+            onOpenPlayroom={() => handleNavigate('playroom')}
             onShowToast={showToast}
           />
         )}
 
-        {route === 'tv' && (
+        {route === 'tv' && !pageLocked && (
           <ArcadeTvPage
             broadcastId={tvBroadcastId}
             viewerName={progress.displayName}
@@ -1257,7 +1413,7 @@ export default function App() {
           />
         )}
 
-        {route === 'playroom' && (
+        {route === 'playroom' && !pageLocked && (
           <PlayroomDashboardPage
             displayName={progress.displayName}
             avatarId={progress.avatarId}
@@ -1344,7 +1500,7 @@ export default function App() {
           />
         )}
 
-        {route === 'leaderboard' && (
+        {route === 'leaderboard' && !pageLocked && (
           <LeaderboardPage
             localScores={localScores}
             isOnline={isOnline}
@@ -1371,7 +1527,7 @@ export default function App() {
           />
         )}
 
-        {route === 'friends' && (
+        {route === 'friends' && !pageLocked && (
           <FriendsPage
             user={user}
             progress={progress}
@@ -1424,6 +1580,7 @@ export default function App() {
           />
         )}
       </AppShell>
+      )}
 
       <TutorialModal open={tutorialOpen} onClose={handleCloseTutorial} />
 
@@ -1542,5 +1699,6 @@ export default function App() {
         </div>
       )}
     </MotionConfig>
+    </UserTitlesProvider>
   );
 }

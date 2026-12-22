@@ -15,16 +15,16 @@ import {
   OPENING_CREDIT_IG_URL,
   OPENING_DURATION_MS,
   OPENING_HEIGHT,
-  OPENING_SCENE_BOUNDS,
   OPENING_WIDTH,
 } from '../game/openingTimeline';
 import {
   OpeningImagesMap,
   preloadOpeningImages,
-  recordOpeningWebm,
   renderOpeningFrame,
 } from '../game/openingCanvas';
-import { playOpeningJingle } from '../game/sound';
+
+const OPENING_MP4_URL = '/hah-opening.mp4';
+const MP4_TOTAL_SEC = 12;
 
 interface OpeningVideoModalProps {
   open: boolean;
@@ -35,11 +35,12 @@ interface OpeningVideoModalProps {
 }
 
 const SCENE_MARKERS = [
-  { label: 'Intro', ms: 0 },
-  { label: 'Logo', ms: OPENING_SCENE_BOUNDS.coldOpenEnd },
-  { label: 'Fitur', ms: OPENING_SCENE_BOUNDS.logoRevealEnd },
-  { label: 'Update', ms: OPENING_SCENE_BOUNDS.featuresEnd },
-  { label: 'Kredit', ms: OPENING_SCENE_BOUNDS.updateNoticeEnd },
+  { label: 'Intro', sec: 0 },
+  { label: 'Logo', sec: 1.9 },
+  { label: '14K+ Soal', sec: 3.7 },
+  { label: 'Party & TV', sec: 5.5 },
+  { label: 'Update', sec: 7.3 },
+  { label: 'Kredit', sec: 9.6 },
 ];
 
 export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
@@ -50,169 +51,159 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
   onStartQuiz,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imagesRef = useRef<OpeningImagesMap>({});
   const rafRef = useRef<number>(0);
-  const lastFrameTsRef = useRef<number>(0);
-  const elapsedRef = useRef<number>(0);
-  const stopAudioRef = useRef<(() => void) | null>(null);
+  const fallbackStartRef = useRef<number>(0);
 
+  const [useFallbackCanvas, setUseFallbackCanvas] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [currentSec, setCurrentSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(MP4_TOTAL_SEC);
   const [soundOn, setSoundOn] = useState(initialSoundEnabled);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [recordPct, setRecordPct] = useState(0);
-  const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
 
-  const stopAudio = useCallback(() => {
-    if (stopAudioRef.current) {
-      stopAudioRef.current();
-      stopAudioRef.current = null;
+  // Reset state whenever modal opens
+  useEffect(() => {
+    if (!open) {
+      window.cancelAnimationFrame(rafRef.current);
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      return;
     }
-  }, []);
+    setUseFallbackCanvas(false);
+    setFinished(false);
+    setCurrentSec(0);
+    setDurationSec(MP4_TOTAL_SEC);
+    setSoundOn(initialSoundEnabled);
+    setIsPlaying(true);
 
-  const drawAt = useCallback(
+    const v = videoRef.current;
+    if (v) {
+      v.currentTime = 0;
+      v.muted = !initialSoundEnabled;
+      const playPromise = v.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // Autoplay with audio may be blocked by browser policy; retry muted so video plays smoothly
+          v.muted = true;
+          setSoundOn(false);
+          v.play().catch(() => setIsPlaying(false));
+        });
+      }
+    }
+  }, [open, initialSoundEnabled]);
+
+  // Fallback canvas renderer if MP4 fails to load
+  const drawFallbackAt = useCallback(
     (ms: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      renderOpeningFrame(ctx, ms, {
-        totalQuestionCount,
-        images: imagesRef.current,
-      });
+      renderOpeningFrame(ctx, ms, { totalQuestionCount, images: imagesRef.current });
     },
     [totalQuestionCount]
   );
 
-  // Sync sound pref whenever modal opens
   useEffect(() => {
-    if (open) {
-      setSoundOn(initialSoundEnabled);
-      setExportMsg(null);
-      setFinished(false);
-      elapsedRef.current = 0;
-      setElapsedMs(0);
-      setIsPlaying(true);
+    if (!open || !useFallbackCanvas) return;
+    preloadOpeningImages().then((loaded) => {
+      imagesRef.current = loaded;
+      drawFallbackAt(currentSec * 1000);
+    });
+  }, [open, useFallbackCanvas, drawFallbackAt]);
 
-      preloadOpeningImages().then((loaded) => {
-        imagesRef.current = loaded;
-        drawAt(elapsedRef.current);
-      });
-    } else {
-      stopAudio();
-      window.cancelAnimationFrame(rafRef.current);
-    }
-  }, [open, initialSoundEnabled, drawAt, stopAudio]);
-
-  // Playback animation loop
   useEffect(() => {
-    if (!open || !isPlaying) {
+    if (!open || !useFallbackCanvas || !isPlaying) {
       window.cancelAnimationFrame(rafRef.current);
       return;
     }
-
-    lastFrameTsRef.current = performance.now();
+    fallbackStartRef.current = performance.now() - currentSec * 1000;
     const tick = (now: number) => {
-      const dt = Math.min(100, now - lastFrameTsRef.current);
-      lastFrameTsRef.current = now;
-      const next = Math.min(OPENING_DURATION_MS, elapsedRef.current + dt);
-      elapsedRef.current = next;
-      drawAt(next);
-      setElapsedMs(next);
-
-      if (next >= OPENING_DURATION_MS) {
+      const ms = Math.min(OPENING_DURATION_MS, now - fallbackStartRef.current);
+      drawFallbackAt(ms);
+      setCurrentSec(ms / 1000);
+      if (ms >= OPENING_DURATION_MS) {
         setIsPlaying(false);
         setFinished(true);
-        stopAudio();
         return;
       }
       rafRef.current = window.requestAnimationFrame(tick);
     };
     rafRef.current = window.requestAnimationFrame(tick);
-
     return () => window.cancelAnimationFrame(rafRef.current);
-  }, [open, isPlaying, drawAt, stopAudio]);
+  }, [open, useFallbackCanvas, isPlaying, drawFallbackAt]);
 
-  // Try starting audio when playing from beginning with sound enabled
+  // Escape key & fullscreen tracking
   useEffect(() => {
     if (!open) return;
-    if (!isPlaying || !soundOn || elapsedRef.current > 250) {
-      if (!isPlaying || !soundOn) stopAudio();
-      return;
-    }
-    stopAudio();
-    stopAudioRef.current = playOpeningJingle(true);
-    return () => {
-      stopAudio();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
     };
-  }, [open, isPlaying, soundOn, stopAudio]);
-
-  // Close with Escape
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        stopAudio();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, stopAudio]);
-
-  // Track fullscreen changes
-  useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    window.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
-  }, []);
-
-  const handleReplay = () => {
-    stopAudio();
-    elapsedRef.current = 0;
-    setElapsedMs(0);
-    setFinished(false);
-    drawAt(0);
-    setIsPlaying(true);
-    if (soundOn) {
-      stopAudioRef.current = playOpeningJingle(true);
-    }
-  };
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFs);
+    };
+  }, [open, onClose]);
 
   const handleTogglePlay = () => {
-    if (finished || elapsedRef.current >= OPENING_DURATION_MS) {
+    if (finished || currentSec >= durationSec - 0.1) {
       handleReplay();
       return;
     }
-    setIsPlaying((prev) => {
-      const next = !prev;
-      if (!next) stopAudio();
-      return next;
-    });
+    if (useFallbackCanvas) {
+      setIsPlaying((p) => !p);
+      return;
+    }
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play().then(() => setIsPlaying(true)).catch(() => {});
+    } else {
+      v.pause();
+      setIsPlaying(false);
+    }
   };
 
-  const handleSeek = (nextMs: number) => {
-    stopAudio();
-    const clamped = Math.max(0, Math.min(OPENING_DURATION_MS, nextMs));
-    elapsedRef.current = clamped;
-    setElapsedMs(clamped);
-    setFinished(clamped >= OPENING_DURATION_MS);
-    drawAt(clamped);
+  const handleReplay = () => {
+    setFinished(false);
+    setCurrentSec(0);
+    if (useFallbackCanvas) {
+      drawFallbackAt(0);
+      setIsPlaying(true);
+      return;
+    }
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = 0;
+    v.play().then(() => setIsPlaying(true)).catch(() => {});
+  };
+
+  const handleSeek = (sec: number) => {
+    const clamped = Math.max(0, Math.min(durationSec, sec));
+    setCurrentSec(clamped);
+    setFinished(clamped >= durationSec - 0.1);
+    if (useFallbackCanvas) {
+      drawFallbackAt(clamped * 1000);
+      return;
+    }
+    const v = videoRef.current;
+    if (v) v.currentTime = clamped;
   };
 
   const handleToggleSound = () => {
-    setSoundOn((prev) => {
-      const next = !prev;
-      if (!next) {
-        stopAudio();
-      } else if (isPlaying && elapsedRef.current < 400) {
-        stopAudioRef.current = playOpeningJingle(true);
-      }
-      return next;
-    });
+    const next = !soundOn;
+    setSoundOn(next);
+    if (videoRef.current) {
+      videoRef.current.muted = !next;
+    }
   };
 
   const handleToggleFullscreen = async () => {
@@ -225,58 +216,19 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
         await el.requestFullscreen();
       }
     } catch {
-      // ignore fullscreen restrictions in embedded iframes
-    }
-  };
-
-  const handleDownloadVideo = async () => {
-    if (recording) return;
-    setRecording(true);
-    setRecordPct(0);
-    setExportMsg('Menyiapkan rekaman video 720p...');
-    stopAudio();
-    try {
-      const result = await recordOpeningWebm({
-        totalQuestionCount,
-        images: imagesRef.current,
-        includeAudio: soundOn,
-        onProgress: (pct) => setRecordPct(pct),
-      });
-      const url = URL.createObjectURL(result.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `HAH-Opening-Video.${result.ext}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setExportMsg(
-        result.hasAudio
-          ? `Berhasil diunduh: HAH-Opening-Video.${result.ext} (dengan audio)`
-          : `Berhasil diunduh: HAH-Opening-Video.${result.ext}`
-      );
-    } catch (err) {
-      setExportMsg(
-        err instanceof Error
-          ? err.message
-          : 'Browser tidak mendukung ekspor video otomatis.'
-      );
-    } finally {
-      setRecording(false);
+      // ignore iframe restrictions
     }
   };
 
   if (!open) return null;
 
-  const progressPct = Math.round((elapsedMs / OPENING_DURATION_MS) * 100);
-  const currentSec = (elapsedMs / 1000).toFixed(1);
-  const totalSec = (OPENING_DURATION_MS / 1000).toFixed(1);
+  const progressPct = durationSec > 0 ? Math.min(100, Math.round((currentSec / durationSec) * 100)) : 0;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Video Opening Website HAH?!"
+      aria-label="Video Opening Website HAH?! (MP4)"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 sm:p-6"
     >
       <div
@@ -290,7 +242,7 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
               HAH?!
             </span>
             <span className="text-xs sm:text-sm font-semibold text-slate-300 truncate">
-              Video Opening<span className="hidden sm:inline"> Resmi · 1280×720</span>
+              Video Opening Resmi<span className="hidden sm:inline"> · MP4 1280×720 HD</span>
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -304,10 +256,7 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                stopAudio();
-                onClose();
-              }}
+              onClick={onClose}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
             >
               Lewati
@@ -316,26 +265,51 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
           </div>
         </div>
 
-        {/* 16:9 Canvas Video Stage */}
+        {/* 16:9 Real MP4 Video Stage (with Canvas fallback) */}
         <div className="relative w-full aspect-video bg-[#0B1120] select-none">
-          <canvas
-            ref={canvasRef}
-            width={OPENING_WIDTH}
-            height={OPENING_HEIGHT}
-            onClick={handleTogglePlay}
-            className="w-full h-full block cursor-pointer"
-          />
+          {useFallbackCanvas ? (
+            <canvas
+              ref={canvasRef}
+              width={OPENING_WIDTH}
+              height={OPENING_HEIGHT}
+              onClick={handleTogglePlay}
+              className="w-full h-full block cursor-pointer"
+            />
+          ) : (
+            <video
+              ref={videoRef}
+              src={OPENING_MP4_URL}
+              playsInline
+              preload="auto"
+              onClick={handleTogglePlay}
+              onLoadedMetadata={(e) => {
+                const dur = e.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) setDurationSec(dur);
+              }}
+              onTimeUpdate={(e) => setCurrentSec(e.currentTarget.currentTime)}
+              onPlay={() => {
+                setIsPlaying(true);
+                setFinished(false);
+              }}
+              onPause={() => setIsPlaying(false)}
+              onEnded={() => {
+                setIsPlaying(false);
+                setFinished(true);
+              }}
+              onError={() => {
+                setUseFallbackCanvas(true);
+                setDurationSec(OPENING_DURATION_MS / 1000);
+              }}
+              className="w-full h-full object-contain bg-[#0B1120] block cursor-pointer"
+            />
+          )}
 
-          {/* Subtle overlay action buttons when video finishes */}
-          {finished && !recording && (
+          {finished && (
             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-2.5 px-4">
               {onStartQuiz && (
                 <button
                   type="button"
-                  onClick={() => {
-                    stopAudio();
-                    onStartQuiz();
-                  }}
+                  onClick={onStartQuiz}
                   className="inline-flex items-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] font-display font-extrabold text-sm px-5 py-2.5 shadow-xl cursor-pointer hover:brightness-105"
                 >
                   <Play className="w-4 h-4 fill-current" />
@@ -356,14 +330,13 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
 
         {/* Timeline Scrubber & Controls */}
         <div className="px-4 py-3.5 sm:px-5 bg-[#111827] space-y-3 border-t border-white/10">
-          {/* Timeline bar */}
           <div className="space-y-1.5">
             <input
               type="range"
               min={0}
-              max={OPENING_DURATION_MS}
-              step={50}
-              value={Math.round(elapsedMs)}
+              max={durationSec}
+              step={0.1}
+              value={currentSec}
               onChange={(e) => handleSeek(Number(e.target.value))}
               aria-label="Geser durasi video opening"
               className="w-full accent-[#FACC15] h-1.5 cursor-pointer"
@@ -374,7 +347,7 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
                   <button
                     key={m.label}
                     type="button"
-                    onClick={() => handleSeek(m.ms)}
+                    onClick={() => handleSeek(m.sec)}
                     className="hover:text-[#FACC15] transition-colors cursor-pointer"
                   >
                     {m.label}
@@ -390,12 +363,11 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
                 </a>
               </div>
               <span className="tabular-nums shrink-0">
-                {currentSec}s / {totalSec}s · {progressPct}%
+                {currentSec.toFixed(1)}s / {durationSec.toFixed(1)}s · {progressPct}%
               </span>
             </div>
           </div>
 
-          {/* Action Row */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
               <button
@@ -429,22 +401,15 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              disabled={recording}
-              onClick={handleDownloadVideo}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] text-xs font-extrabold px-4 py-2 disabled:opacity-60 cursor-pointer"
+            <a
+              href={OPENING_MP4_URL}
+              download="HAH-Opening-Video.mp4"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] text-xs font-extrabold px-4 py-2 cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              {recording ? `Merekam... ${recordPct}%` : 'Unduh Video (.webm)'}
-            </button>
+              Unduh Video (.mp4)
+            </a>
           </div>
-
-          {exportMsg && (
-            <p className="text-xs font-medium text-emerald-300" role="status">
-              {exportMsg}
-            </p>
-          )}
         </div>
       </div>
     </div>

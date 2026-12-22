@@ -15,6 +15,7 @@ import { PACK_MATEMATIKA_80 } from './packMatematika80';
 import { PACK_OBSERVASI_50 } from './packObservasi50';
 import { PACK_RANDOM_50 } from './packRandom50';
 import { buildMassive5000Pack } from './massive5000';
+import { buildMassive8000Pack } from './massive8000';
 import { normalizePrompt } from './massive5000/utils';
 
 const BASE_QUESTIONS: Question[] = [
@@ -39,8 +40,22 @@ const BASE_PROMPT_KEYS = new Set(BASE_QUESTIONS.map((q) => normalizePrompt(q.que
 
 export const MASSIVE_5000_QUESTIONS: Question[] = buildMassive5000Pack(BASE_PROMPT_KEYS);
 
+const EXISTING_PROMPT_KEYS = new Set([
+  ...BASE_PROMPT_KEYS,
+  ...MASSIVE_5000_QUESTIONS.map((q) => normalizePrompt(q.question)),
+]);
+const EXISTING_IDS = new Set([
+  ...BASE_QUESTIONS.map((q) => q.id),
+  ...MASSIVE_5000_QUESTIONS.map((q) => q.id),
+]);
+
+export const MASSIVE_8000_QUESTIONS: Question[] = buildMassive8000Pack(
+  EXISTING_PROMPT_KEYS,
+  EXISTING_IDS
+);
+
 export const LOCAL_QUESTIONS: Question[] = [
   ...BASE_QUESTIONS,
   ...MASSIVE_5000_QUESTIONS,
+  ...MASSIVE_8000_QUESTIONS,
 ];
-

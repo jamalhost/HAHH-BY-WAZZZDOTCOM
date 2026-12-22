@@ -10,6 +10,7 @@ export type CategoryId =
   | 'sains'
   | 'sejarah'
   | 'matematika'
+  | 'inggris'
   | 'random';
 
 export type Difficulty = 'mudah' | 'sedang' | 'sulit';

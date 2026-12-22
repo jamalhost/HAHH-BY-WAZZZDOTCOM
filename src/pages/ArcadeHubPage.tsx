@@ -56,12 +56,15 @@ import {
   findArcadeMatchByCode,
   joinArcadeMatch,
   recordArcadeMatchResult,
+  submitArcadePartyScore,
   submitArcadeReport,
   subscribeArcadeMatch,
   subscribeQueueEntry,
   syncArcadePlayerStats,
   updateArcadeMatchState,
 } from '../lib/arcadeService';
+import type { FeatureLockConfig } from '../types/adminControl';
+import { ArcadePartyHud, ArcadePartyLobby } from '../components/arcade/ArcadePartyLobby';
 import { submitBestRecordForArcade } from '../lib/bestRecordService';
 import { isRatingGame } from '../game/bestRecords';
 import { ChessGame } from '../components/arcade/ChessGame';
@@ -86,9 +89,12 @@ interface ArcadeHubPageProps {
   displayName: string;
   avatarId: string;
   isOnline: boolean;
+  isMuted?: boolean;
+  arcadeGameLocks?: Record<string, FeatureLockConfig>;
   onSignIn: () => void;
   onOpenTv: (broadcastId?: string) => void;
   onOpenTournaments: () => void;
+  onOpenPlayroom?: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -97,9 +103,12 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   displayName,
   avatarId,
   isOnline,
+  isMuted,
+  arcadeGameLocks,
   onSignIn,
   onOpenTv,
   onOpenTournaments,
+  onOpenPlayroom,
   onShowToast,
 }) => {
   const [hubTab, setHubTab] = useState<'games' | 'stats' | 'leaderboard'>('games');
@@ -194,7 +203,11 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   const filteredGames = useMemo(() => {
     const q = search.trim().toLowerCase();
     return ARCADE_GAMES.filter((g) => {
-      if (category !== 'all' && g.category !== category) return false;
+      if (category === 'party') {
+        if (g.category !== 'party' && !g.modes.includes('party')) return false;
+      } else if (category !== 'all' && g.category !== category) {
+        return false;
+      }
       if (q) {
         return (
           g.name.toLowerCase().includes(q) ||
@@ -314,11 +327,29 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
       chessHardWin,
     });
 
+    // If currently in an active simultaneous Arcade Party match, sync round score to Firestore!
+    if (
+      activeMatch &&
+      activeMatch.mode === 'party' &&
+      activeMatch.status === 'playing' &&
+      !ONLINE_SYNC_GAMES.has(gameId) &&
+      user &&
+      user.emailVerified &&
+      navigator.onLine
+    ) {
+      const roundScore = Math.max(params.result === 'win' ? 100 : 25, Math.round(params.score || 0));
+      submitArcadePartyScore(activeMatch.id, user.uid, roundScore, true)
+        .then(() => {
+          onShowToast(`Skor Party +${roundScore} tercatat untuk Ronde ${activeMatch.roundNumber}!`);
+        })
+        .catch(() => {});
+    }
+
     // Submit score-based Arcade best record (Chess/XO/Connect/Checkers use competitive Elo rating instead!)
     if (!isRatingGame(gameId) && params.score > 0 && user && user.emailVerified && navigator.onLine) {
       submitBestRecordForArcade({
         gameId,
-        mode: 'solo',
+        mode: activeMatch?.mode === 'party' ? 'party' : 'solo',
         metricType: 'score',
         value: params.score,
         username: displayName,
@@ -414,6 +445,14 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   };
 
   const openGame = (game: ArcadeGameDef) => {
+    const adminLock = arcadeGameLocks?.[game.id];
+    if (adminLock && adminLock.status !== 'open') {
+      onShowToast(
+        adminLock.message?.trim() ||
+          `${game.name} sedang ${adminLock.status === 'closed' ? 'ditutup' : 'dalam pemeliharaan'} oleh admin.`
+      );
+      return;
+    }
     const cfg = gameSettings[game.id];
     if (cfg && (!cfg.enabled || cfg.maintenance)) {
       onShowToast(
@@ -473,7 +512,10 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
     }
   };
 
-  const handleCreateRoom = async (mode: 'duel' | 'party') => {
+  const handleCreateRoom = async (
+    mode: 'duel' | 'party',
+    partyOpts?: { maxPlayers: number; maxRounds: number; roundDurationSec: number; isPublic: boolean }
+  ) => {
     if (!selectedGame) return;
     if (!user || !user.emailVerified) {
       onSignIn();
@@ -486,10 +528,12 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
         gameId: selectedGame.id,
         mode,
         host: { uid: user.uid, displayName, avatarId },
-        maxPlayers: mode === 'duel' ? 2 : selectedGame.maxPlayers,
+        maxPlayers: mode === 'duel' ? 2 : partyOpts?.maxPlayers ?? Math.max(4, selectedGame.maxPlayers),
         timerControl: selectedGame.id === 'chess' ? timerControl : 'none',
-        isPublic: false,
+        isPublic: partyOpts ? partyOpts.isPublic : false,
         variant: selectedGame.id === 'xo' ? xoVariant : undefined,
+        maxRounds: partyOpts?.maxRounds,
+        roundDurationSec: partyOpts?.roundDurationSec,
       });
       setActiveMatch(m);
     } catch (err) {
@@ -499,8 +543,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
     }
   };
 
-  const handleJoinRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const joinRoomByCodeDirect = async (code: string) => {
     if (!user || !user.emailVerified) {
       onSignIn();
       return;
@@ -508,7 +551,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
     setBusyLobby(true);
     setLobbyError('');
     try {
-      const found = await findArcadeMatchByCode(roomCodeInput);
+      const found = await findArcadeMatchByCode(code);
       if (!found) {
         setLobbyError('Kode room tidak ditemukan.');
         return;
@@ -525,6 +568,11 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
     } finally {
       setBusyLobby(false);
     }
+  };
+
+  const handleJoinRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await joinRoomByCodeDirect(roomCodeInput);
   };
 
   const handleStartBroadcast = async () => {
@@ -596,15 +644,33 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   };
 
   const renderGameBody = (game: ArcadeGameDef) => {
-    const canOnline = ONLINE_SYNC_GAMES.has(game.id) && (selectedMode === 'duel' || selectedMode === 'party');
+    const isPartyMode = selectedMode === 'party';
+    const isDuelSync = ONLINE_SYNC_GAMES.has(game.id) && selectedMode === 'duel';
+    const canOnline = isDuelSync || (isPartyMode && ONLINE_SYNC_GAMES.has(game.id));
 
-    if (canOnline && !activeMatch) {
+    // Universal real-time Party Lobby for ALL party-capable Arcade games!
+    if (isPartyMode && !activeMatch) {
+      return (
+        <ArcadePartyLobby
+          game={game}
+          isSignedIn={Boolean(user && user.emailVerified)}
+          busy={busyLobby}
+          error={lobbyError}
+          onSignIn={onSignIn}
+          onCreateParty={(opts) => handleCreateRoom('party', opts)}
+          onJoinByCode={(code) => joinRoomByCodeDirect(code)}
+          onOpenPlayroom={onOpenPlayroom}
+        />
+      );
+    }
+
+    if (isDuelSync && !activeMatch) {
       return (
         <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 space-y-5 hah-card-shadow-soft">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display font-extrabold text-xl">
-                Lobby {selectedMode === 'duel' ? 'Duel 1v1' : 'Party Room'} · {game.name}
+                Lobby Duel 1v1 · {game.name}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Main real-time lewat Firestore bersama teman atau lawan acak.
@@ -679,31 +745,27 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {selectedMode === 'duel' && (
-                <button
-                  type="button"
-                  disabled={busyLobby}
-                  onClick={handleQuickMatch}
-                  className="rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] p-5 text-left space-y-1.5 hah-card-shadow-dark cursor-pointer disabled:opacity-50"
-                >
-                  <Sparkles className="w-5 h-5" />
-                  <p className="font-display font-extrabold text-base">Quick Match</p>
-                  <p className="text-xs font-medium text-slate-900/80">
-                    Cocokkan otomatis dengan pemain berating serupa.
-                  </p>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={busyLobby}
+                onClick={handleQuickMatch}
+                className="rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] p-5 text-left space-y-1.5 hah-card-shadow-dark cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className="w-5 h-5" />
+                <p className="font-display font-extrabold text-base">Quick Match</p>
+                <p className="text-xs font-medium text-slate-900/80">
+                  Cocokkan otomatis dengan pemain berating serupa.
+                </p>
+              </button>
 
               <button
                 type="button"
                 disabled={busyLobby}
-                onClick={() => handleCreateRoom(selectedMode === 'party' ? 'party' : 'duel')}
+                onClick={() => handleCreateRoom('duel')}
                 className="rounded-2xl bg-[#2563EB] text-white border-2 border-slate-900 p-5 text-left space-y-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Users className="w-5 h-5" />
-                <p className="font-display font-extrabold text-base">
-                  Buat Room {selectedMode === 'party' ? 'Party' : 'Privat'}
-                </p>
+                <p className="font-display font-extrabold text-base">Buat Room Privat</p>
                 <p className="text-xs text-blue-100">
                   Dapatkan kode 6 karakter & bagikan ke teman.
                 </p>
@@ -738,25 +800,35 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
       );
     }
 
-    // Notice for games whose real-time online sync is not yet connected
-    if (!ONLINE_SYNC_GAMES.has(game.id) && (selectedMode === 'duel' || selectedMode === 'party')) {
+    // Notice only for non-party duel games lacking direct turn-based sync
+    if (!ONLINE_SYNC_GAMES.has(game.id) && selectedMode === 'duel') {
       return (
         <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-amber-400 p-6 space-y-4">
           <p className="font-display font-extrabold text-lg">
-            Mode {selectedMode === 'duel' ? 'Duel' : 'Party'} Online belum tersedia untuk {game.name}
+            Mode Duel 1v1 sinkronisasi papan langsung hanya untuk Chess, XO, Connect & Checkers
           </p>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Saat ini sinkronisasi multiplayer online penuh aktif untuk{' '}
-            <strong>Chess, XO, Connect, dan Checkers</strong>. Untuk {game.name}, silakan mainkan mode{' '}
-            <strong>Solo</strong> dengan penyimpanan skor & statistik lokal/cloud.
+            Untuk bermain bersama teman di <strong>{game.name}</strong>, kamu bisa memakai mode{' '}
+            <strong>PARTY</strong> (kompetisi skor real-time!) atau mode <strong>SOLO</strong>.
           </p>
-          <button
-            type="button"
-            onClick={() => setSelectedMode('solo')}
-            className="rounded-xl bg-[#2563EB] text-white text-xs font-bold px-5 py-2.5 cursor-pointer"
-          >
-            Mainkan Mode Solo
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {game.modes.includes('party') && (
+              <button
+                type="button"
+                onClick={() => setSelectedMode('party')}
+                className="rounded-xl bg-[#A855F7] text-white text-xs font-extrabold px-5 py-2.5 cursor-pointer"
+              >
+                Buka Mode Party
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedMode('solo')}
+              className="rounded-xl bg-[#2563EB] text-white text-xs font-bold px-5 py-2.5 cursor-pointer"
+            >
+              Mainkan Mode Solo
+            </button>
+          </div>
         </div>
       );
     }
@@ -918,8 +990,32 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
 
     return (
       <div>
-        {onlineToolbar}
-        {renderGame()}
+        {isPartyMode && activeMatch ? (
+          <ArcadePartyHud
+            match={activeMatch}
+            myUid={user?.uid}
+            myDisplayName={displayName}
+            isMuted={isMuted}
+            onShowToast={onShowToast}
+            onLeave={() => {
+              setActiveMatch(null);
+              setActiveBroadcast(null);
+            }}
+          />
+        ) : (
+          onlineToolbar
+        )}
+        {isPartyMode && activeMatch && activeMatch.status === 'waiting' ? (
+          <div className="rounded-3xl bg-slate-50 dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 p-8 text-center space-y-2">
+            <Users className="w-8 h-8 mx-auto text-[#A855F7]" />
+            <p className="font-display font-extrabold text-lg">Menunggu Host Memulai Party...</p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Bagikan kode <strong className="font-mono text-[#2563EB]">{activeMatch.code}</strong> ke temanmu. Begitu minimal 2 pemain bergabung, host bisa menekan <strong>Mulai Party</strong>!
+            </p>
+          </div>
+        ) : (
+          renderGame()
+        )}
       </div>
     );
   };
@@ -1238,11 +1334,17 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredGames.map((game) => {
+              const adminLock = arcadeGameLocks?.[game.id];
               const cfg = gameSettings[game.id];
-              const isDisabled = cfg && (!cfg.enabled || cfg.maintenance);
+              const isDisabled =
+                (adminLock && adminLock.status !== 'open') ||
+                (cfg && (!cfg.enabled || cfg.maintenance));
+              const lockLabel =
+                adminLock?.status === 'closed' ? 'Ditutup' : 'Maintenance';
               const myRating = localStats.ratings[game.id] || DEFAULT_ARCADE_RATING;
               const plays = localStats.gamesByGame[game.id] || 0;
-              const hasOnlineSync = ONLINE_SYNC_GAMES.has(game.id);
+              const hasParty = game.modes.includes('party');
+              const hasOnlineDuel = ONLINE_SYNC_GAMES.has(game.id);
 
               return (
                 <article
@@ -1262,9 +1364,9 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
                       <span className="rounded-lg bg-black/35 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
                         {ARCADE_CATEGORY_META[game.category].label}
                       </span>
-                      {hasOnlineSync && (
+                      {(hasParty || hasOnlineDuel) && (
                         <span className="rounded-lg bg-[#FACC15] text-[#111827] px-2 py-0.5 text-[10px] font-extrabold">
-                          Online Duel/Party
+                          {hasOnlineDuel ? 'Duel & Party' : 'Solo & Party'}
                         </span>
                       )}
                     </div>
@@ -1279,7 +1381,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
                         {isDisabled && (
                           <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
                             <Wrench className="w-3 h-3" />
-                            Maintenance
+                            {lockLabel}
                           </span>
                         )}
                       </div>
@@ -1302,7 +1404,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
                       className="mt-auto w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827] font-display font-extrabold text-sm py-2.5 cursor-pointer disabled:opacity-45 hover:opacity-90 transition-opacity"
                     >
                       {isDisabled ? <Lock className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                      {isDisabled ? 'Pemeliharaan' : 'Play'}
+                      {isDisabled ? lockLabel : 'Play'}
                     </button>
                   </div>
                 </article>

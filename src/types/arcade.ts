@@ -88,6 +88,8 @@ export interface ArcadeMatchDoc {
   incrementMs?: number;
   roundNumber: number;
   maxRounds: number;
+  roundDurationSec?: number;
+  roundFinishedUids?: string[];
   stateJson: string; // Serialized game engine state (FEN / board / secret word hash etc.)
   moveHistory: string[];
   lastMoveText: string;
@@ -97,6 +99,14 @@ export interface ArcadeMatchDoc {
   turnStartedAtMs: number;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export interface ArcadeRoomChatMessage {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  text: string;
+  createdAtMs: number;
 }
 
 export interface ArcadeMatchResultDoc {
