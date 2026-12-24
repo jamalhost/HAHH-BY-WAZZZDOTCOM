@@ -73,17 +73,24 @@ export function validateExternalUrl(raw: string, platform?: keyof SocialLinks): 
 }
 
 export function validateImageFile(file: { type: string; size: number; name: string }, maxBytes = 5 * 1024 * 1024): { valid: boolean; error?: string } {
-  const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
-  if (!allowedMimes.has(file.type)) {
-    return { valid: false, error: 'Hanya file gambar JPG, PNG, atau WebP yang diperbolehkan.' };
-  }
-  const lowerName = file.name.toLowerCase();
-  if (!/\.(jpe?g|png|webp)$/.test(lowerName)) {
-    return { valid: false, error: 'Ekstensi file tidak valid (gunakan .jpg, .png, atau .webp).' };
-  }
+  const allowedMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+  const mime = (file.type || '').toLowerCase().trim();
+  const lowerName = (file.name || '').toLowerCase().trim();
+  const hasAllowedExt = /\.(jpe?g|png|webp)$/i.test(lowerName);
+  const hasKnownExt = /\.[a-z0-9]{2,5}$/i.test(lowerName);
+
   if (file.size <= 0 || file.size > maxBytes) {
     const mb = Math.round(maxBytes / (1024 * 1024));
     return { valid: false, error: `Ukuran file terlalu besar. Maksimal ${mb} MB sebelum dikompres.` };
+  }
+  if (mime && !allowedMimes.has(mime)) {
+    return { valid: false, error: 'Hanya file gambar JPG, PNG, atau WebP yang diperbolehkan.' };
+  }
+  if (hasKnownExt && !hasAllowedExt) {
+    return { valid: false, error: 'Ekstensi file tidak valid (gunakan .jpg, .png, atau .webp).' };
+  }
+  if (!mime && !hasAllowedExt) {
+    return { valid: false, error: 'Hanya file gambar JPG, PNG, atau WebP yang diperbolehkan.' };
   }
   return { valid: true };
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Zap } from 'lucide-react';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 
 export const ReactionGame: React.FC<{
   onFinishLocal?: (params: {
@@ -8,11 +9,13 @@ export const ReactionGame: React.FC<{
     durationSec: number;
     reactionBestMs?: number;
   }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'go' | 'tooSoon' | 'roundDone' | 'finished'>('idle');
   const [results, setResults] = useState<number[]>([]);
   const [lastMs, setLastMs] = useState<number | null>(null);
   const goAtRef = useRef(0);
+  const startedRef = useRef(Date.now());
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -23,6 +26,7 @@ export const ReactionGame: React.FC<{
 
   const startRound = () => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
+    if (results.length === 0) startedRef.current = Date.now();
     setPhase('waiting');
     const delay = 1500 + Math.random() * 2600;
     timerRef.current = window.setTimeout(() => {
@@ -53,7 +57,7 @@ export const ReactionGame: React.FC<{
         onFinishLocal?.({
           result: 'win',
           score: Math.max(50, 600 - avg),
-          durationSec: 12,
+          durationSec: Math.max(1, Math.round((Date.now() - startedRef.current) / 1000)),
           reactionBestMs: best,
         });
       } else {
@@ -71,6 +75,29 @@ export const ReactionGame: React.FC<{
 
   const avg = results.length > 0 ? Math.round(results.reduce((a, b) => a + b, 0) / results.length) : null;
   const best = results.length > 0 ? Math.min(...results) : null;
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const label =
+      phase === 'finished' && avg !== null
+        ? `Selesai! Rata-rata ${avg} ms (Terbaik ${best} ms)`
+        : phase === 'go'
+          ? 'HIJAU! TAP SEKARANG!'
+          : phase === 'waiting'
+            ? 'Menunggu sinyal hijau...'
+            : phase === 'tooSoon'
+              ? 'Terlalu cepat!'
+              : phase === 'roundDone' && lastMs !== null
+                ? `Ronde ${results.length}/5: ${lastMs} ms`
+                : 'Siap memulai...';
+    onLiveState({
+      stateJson: JSON.stringify({ phase, results, lastMs, avg, best }),
+      label,
+      score: avg !== null ? Math.max(0, 600 - avg) : 0,
+      status: phase === 'finished' ? 'finished' : 'playing',
+      winnerText: phase === 'finished' ? label : '',
+    });
+  }, [onLiveState, phase, results, lastMs, avg, best]);
 
   return (
     <div className="space-y-4 max-w-lg mx-auto text-center">

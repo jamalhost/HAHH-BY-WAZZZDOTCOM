@@ -271,6 +271,9 @@ interface ArcadePartyHudProps {
   myUid?: string;
   myDisplayName: string;
   isMuted?: boolean;
+  onOpenTvModal?: () => void;
+  isBroadcasting?: boolean;
+  broadcastCode?: string;
   onShowToast: (msg: string) => void;
   onLeave: () => void;
 }
@@ -280,6 +283,9 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
   myUid,
   myDisplayName,
   isMuted,
+  onOpenTvModal,
+  isBroadcasting,
+  broadcastCode,
   onShowToast,
   onLeave,
 }) => {
@@ -369,6 +375,20 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenTvModal && (
+            <button
+              type="button"
+              onClick={onOpenTvModal}
+              className={`inline-flex items-center gap-1.5 rounded-xl text-xs font-extrabold px-3.5 py-2 cursor-pointer ${
+                isBroadcasting
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                  : 'bg-[#A855F7] hover:bg-purple-600 text-white'
+              }`}
+            >
+              <Tv className="w-3.5 h-3.5" />
+              {isBroadcasting ? `Live TV${broadcastCode ? ` · ${broadcastCode}` : ''}` : 'WATCH ON TV'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowQr((v) => !v)}

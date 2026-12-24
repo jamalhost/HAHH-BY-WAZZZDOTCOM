@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { ArcadeAiDifficulty, ArcadeMatchDoc } from '../../types/arcade';
+import { ArcadeAiDifficulty, ArcadeLiveStateSnapshot, ArcadeMatchDoc } from '../../types/arcade';
 import { checkXoWinner, chooseXoAiMove, XoCell } from '../../arcade/engines/boardEngines';
 import { updateArcadeMatchState } from '../../lib/arcadeService';
 
@@ -10,6 +10,7 @@ interface XoGameProps {
   onlineMatch?: ArcadeMatchDoc | null;
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
   onFinishOnline?: (winnerUid: string, reason: string) => void;
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
 }
 
 export const XoBoardView: React.FC<{
@@ -53,6 +54,7 @@ export const XoGame: React.FC<XoGameProps> = ({
   onlineMatch = null,
   onFinishLocal,
   onFinishOnline,
+  onLiveState,
 }) => {
   const isOnline = (mode === 'duel' || mode === 'party') && Boolean(onlineMatch);
   const [size, setSize] = useState<3 | 5>(3);
@@ -122,6 +124,26 @@ export const XoGame: React.FC<XoGameProps> = ({
     }, 320);
     return () => window.clearTimeout(t);
   }, [isOnline, result.winner, turn, board, size, difficulty]);
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const label = result.winner === 'draw'
+      ? 'Permainan Seri!'
+      : result.winner
+        ? `Pemenang: ${result.winner}!`
+        : isOnline
+          ? `Giliran ${onlineMatch?.players[onlineMatch.turnUid]?.displayName || 'pemain'}`
+          : turn === 'X'
+            ? 'Giliran Pemain (X)'
+            : 'Giliran AI (O)';
+    onLiveState({
+      stateJson: JSON.stringify({ size: activeSize, board: activeBoard }),
+      label,
+      score: score.X,
+      status: result.winner || onlineMatch?.status === 'finished' ? 'finished' : 'playing',
+      winnerText: result.winner ? label : '',
+    });
+  }, [onLiveState, activeSize, activeBoard, result.winner, turn, score.X, isOnline, onlineMatch]);
 
   const handleClick = async (idx: number) => {
     if (!isMyTurn || activeBoard[idx] !== '') return;

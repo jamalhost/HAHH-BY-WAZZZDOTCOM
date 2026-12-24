@@ -20,9 +20,9 @@ import { validateExternalUrl } from '../game/socialValidation';
 import {
   blockUser,
   fetchExtendedProfile,
-  fetchProfilePhoto,
   unblockUser,
 } from '../lib/socialService';
+import { fetchSyncedAvatarUrl } from '../lib/avatarStorageService';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { submitChatReport } from '../lib/chatService';
 import { AvatarBadge } from '../components/AvatarBadge';
@@ -74,7 +74,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
     setLoading(true);
     setNotice(null);
     setReportOpen(false);
-    Promise.all([fetchExtendedProfile(targetUid), fetchProfilePhoto(targetUid)])
+    Promise.all([fetchExtendedProfile(targetUid), fetchSyncedAvatarUrl(targetUid)])
       .then(([p, ph]) => {
         if (!active) return;
         setProfile(p);

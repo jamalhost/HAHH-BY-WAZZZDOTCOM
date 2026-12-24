@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { ArcadeAiDifficulty, ArcadeMatchDoc } from '../../types/arcade';
+import { ArcadeAiDifficulty, ArcadeLiveStateSnapshot, ArcadeMatchDoc } from '../../types/arcade';
 import {
   applyCheckerMove,
   checkCheckersWinner,
@@ -68,6 +68,7 @@ interface CheckersGameProps {
   onlineMatch?: ArcadeMatchDoc | null;
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
   onFinishOnline?: (winnerUid: string, reason: string) => void;
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
 }
 
 export const CheckersGame: React.FC<CheckersGameProps> = ({
@@ -76,6 +77,7 @@ export const CheckersGame: React.FC<CheckersGameProps> = ({
   onlineMatch = null,
   onFinishLocal,
   onFinishOnline,
+  onLiveState,
 }) => {
   const isOnline = (mode === 'duel' || mode === 'party') && Boolean(onlineMatch);
   const [difficulty, setDifficulty] = useState<ArcadeAiDifficulty>('medium');
@@ -106,7 +108,7 @@ export const CheckersGame: React.FC<CheckersGameProps> = ({
   const activeRestrict = isOnline ? onlineParsed!.restrictFrom : restrictFrom;
   const mySeat: 1 | 2 = onlineMatch?.players[myUid]?.seat === 0 ? 1 : 2;
   const currentPlayer: 1 | 2 = isOnline
-    ? onlineMatch?.turnUid === onlineMatch?.playerUids[0]
+    ? onlineMatch && onlineMatch.players[onlineMatch.turnUid]?.seat === 0
       ? 1
       : 2
     : turn;
@@ -164,6 +166,19 @@ export const CheckersGame: React.FC<CheckersGameProps> = ({
     }, 360);
     return () => window.clearTimeout(t);
   }, [isOnline, winner, turn, board, difficulty, restrictFrom]);
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const label = winner !== 0
+      ? `${winner === 1 ? 'Kuning' : 'Merah Muda'} Menang!`
+      : `Giliran ${currentPlayer === 1 ? 'Kuning' : 'Merah Muda'}`;
+    onLiveState({
+      stateJson: JSON.stringify({ board: activeBoard, restrictFrom: activeRestrict }),
+      label,
+      status: winner !== 0 || onlineMatch?.status === 'finished' ? 'finished' : 'playing',
+      winnerText: winner !== 0 ? label : '',
+    });
+  }, [onLiveState, activeBoard, activeRestrict, winner, currentPlayer, onlineMatch?.status]);
 
   const handleCellClick = async (idx: number) => {
     if (!isMyTurn) return;

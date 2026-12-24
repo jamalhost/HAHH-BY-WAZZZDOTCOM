@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { ArcadeAiDifficulty } from '../../types/arcade';
+import { ArcadeAiDifficulty, ArcadeLiveStateSnapshot } from '../../types/arcade';
 
 const EMOJIS = ['🍎', '🚀', '🎮', '⭐', '🔥', '💎', '🎵', '⚡', '🍕', '🐶', '🌈', '🎯'];
 
@@ -16,7 +16,8 @@ function buildDeck(pairCount: number): string[] {
 
 export const MemoryGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [difficulty, setDifficulty] = useState<ArcadeAiDifficulty>('medium');
   const pairCount = difficulty === 'easy' ? 6 : difficulty === 'medium' ? 8 : 10;
   const [deck, setDeck] = useState<string[]>(() => buildDeck(8));
@@ -53,6 +54,27 @@ export const MemoryGame: React.FC<{
     const score = Math.max(50, pairCount * 40 - errors * 8 - elapsed * 2);
     onFinishLocal?.({ result: 'win', score, durationSec: Math.max(1, elapsed) });
   }, [won, pairCount, errors, elapsed, onFinishLocal]);
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const matchedPairs = Math.floor(matched.length / 2);
+    const label = won
+      ? `Selesai! ${matchedPairs}/${pairCount} pasang · Salah ${errors}`
+      : `${matchedPairs}/${pairCount} pasang · Salah ${errors}`;
+    onLiveState({
+      stateJson: JSON.stringify({
+        pairCount,
+        deck: deck.map((sym, i) => (flipped.includes(i) || matched.includes(i) ? sym : '')),
+        flipped,
+        matched,
+        errors,
+      }),
+      label,
+      score: Math.max(0, matchedPairs * 40 - errors * 8),
+      status: won ? 'finished' : 'playing',
+      winnerText: won ? label : '',
+    });
+  }, [onLiveState, pairCount, deck, flipped, matched, errors, won]);
 
   const handleFlip = (idx: number) => {
     if (flipped.length === 2 || flipped.includes(idx) || matched.includes(idx)) return;

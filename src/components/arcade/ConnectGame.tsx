@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { ArcadeAiDifficulty, ArcadeMatchDoc } from '../../types/arcade';
+import { ArcadeAiDifficulty, ArcadeLiveStateSnapshot, ArcadeMatchDoc } from '../../types/arcade';
 import {
   checkConnectWinner,
   chooseConnectAiCol,
@@ -66,6 +66,7 @@ interface ConnectGameProps {
   onlineMatch?: ArcadeMatchDoc | null;
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
   onFinishOnline?: (winnerUid: string, reason: string) => void;
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
 }
 
 export const ConnectGame: React.FC<ConnectGameProps> = ({
@@ -74,6 +75,7 @@ export const ConnectGame: React.FC<ConnectGameProps> = ({
   onlineMatch = null,
   onFinishLocal,
   onFinishOnline,
+  onLiveState,
 }) => {
   const isOnline = (mode === 'duel' || mode === 'party') && Boolean(onlineMatch);
   const [difficulty, setDifficulty] = useState<ArcadeAiDifficulty>('medium');
@@ -127,6 +129,21 @@ export const ConnectGame: React.FC<ConnectGameProps> = ({
     }, 350);
     return () => window.clearTimeout(t);
   }, [isOnline, check.winner, turn, board, difficulty]);
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const label = check.winner === 'draw'
+      ? 'Papan Penuh — Seri!'
+      : check.winner
+        ? `${check.winner === 1 ? 'Kuning' : 'Merah Muda'} Menang!`
+        : `Giliran ${turn === 1 ? 'Kuning' : 'Merah Muda'}`;
+    onLiveState({
+      stateJson: JSON.stringify({ board: activeBoard }),
+      label,
+      status: check.winner || onlineMatch?.status === 'finished' ? 'finished' : 'playing',
+      winnerText: check.winner ? label : '',
+    });
+  }, [onLiveState, activeBoard, check.winner, turn, onlineMatch?.status]);
 
   const handleDrop = async (col: number) => {
     if (!isMyTurn) return;

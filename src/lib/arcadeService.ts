@@ -21,11 +21,13 @@ import {
   ArcadeAiDifficulty,
   ArcadeBroadcastDoc,
   ArcadeBroadcastMessage,
+  ArcadeBroadcastPlayerSnap,
   ArcadeGameId,
   ArcadeGameSettingsDoc,
   ArcadeMatchDoc,
   ArcadeMatchPlayer,
   ArcadeMatchResultDoc,
+  ArcadePlayMode,
   ArcadePlayerStatsDoc,
   ArcadeQueueEntry,
   ArcadeReportDoc,
@@ -549,25 +551,31 @@ export async function enterMatchmakingQueue(params: {
 
   if (candidates.length > 0) {
     const opp = candidates[0];
+    // Create match with current user as host so Firestore rule (incoming().hostUid == request.auth.uid) succeeds.
+    // The waiting opponent automatically joins when their queue entry updates to status='matched'.
     const match = await createArcadeMatch({
       gameId: params.gameId,
       mode: 'duel',
-      host: { uid: opp.uid, displayName: opp.displayName, avatarId: opp.avatarId },
+      host: {
+        uid: params.uid,
+        displayName: params.displayName,
+        avatarId: params.avatarId,
+      },
       maxPlayers: 2,
       timerControl: opp.timerControl || params.timerControl,
       isPublic: true,
     });
-    const joined = await joinArcadeMatch(match.id, {
-      uid: params.uid,
-      displayName: params.displayName,
-      avatarId: params.avatarId,
-    });
-    await updateDoc(doc(db, 'arcade_matchmaking_queue', opp.id), {
+    const matched = await updateDoc(doc(db, 'arcade_matchmaking_queue', opp.id), {
       status: 'matched',
-      matchedMatchId: joined.id,
+      matchedMatchId: match.id,
       updatedAtMs: Date.now(),
-    }).catch(() => {});
-    return { matchedMatchId: joined.id, queueId: '' };
+    })
+      .then(() => true)
+      .catch(() => false);
+    if (matched) {
+      return { matchedMatchId: match.id, queueId: '' };
+    }
+    await deleteDoc(doc(db, 'arcade_matches', match.id)).catch(() => {});
   }
 
   const queueId = `${params.gameId}_${params.uid}`;
@@ -602,9 +610,12 @@ export async function cancelMatchmakingQueue(queueId: string): Promise<void> {
 }
 
 // ======================== HAH?! TV BROADCASTS ========================
+const MAX_BROADCAST_STATE_BYTES = 110_000;
+
 export async function createArcadeBroadcast(params: {
   matchId: string;
   gameId: ArcadeGameId;
+  sourceType?: ArcadePlayMode;
   title: string;
   hostUid: string;
   hostName: string;
@@ -612,16 +623,30 @@ export async function createArcadeBroadcast(params: {
   chatEnabled?: boolean;
   leaderboardVisible?: boolean;
   infoVisible?: boolean;
+  liveStateJson?: string;
+  liveStatus?: 'waiting' | 'playing' | 'finished';
+  liveLabel?: string;
+  liveScore?: number;
+  livePlayers?: ArcadeBroadcastPlayerSnap[];
+  liveWinnerText?: string;
+  liveMoveHistory?: string[];
+  liveRound?: number;
+  liveMaxRounds?: number;
 }): Promise<ArcadeBroadcastDoc> {
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     throw new Error('Masuk dengan Google terlebih dahulu untuk menyiarkan ke HAH?! TV.');
   }
   const id = `TV${generateArcadeCode()}`;
   const now = Date.now();
+  const safeState =
+    typeof params.liveStateJson === 'string' && params.liveStateJson.length <= MAX_BROADCAST_STATE_BYTES
+      ? params.liveStateJson
+      : undefined;
   const docData: ArcadeBroadcastDoc = {
     id,
-    matchId: params.matchId,
+    matchId: params.matchId || '',
     gameId: params.gameId,
+    sourceType: params.sourceType || (params.matchId ? 'duel' : 'solo'),
     title: params.title.slice(0, 80),
     hostUid: params.hostUid,
     hostName: params.hostName.slice(0, 32),
@@ -633,12 +658,54 @@ export async function createArcadeBroadcast(params: {
     infoVisible: params.infoVisible !== false,
     allowReplay: false,
     viewerCount: 0,
+    ...(safeState !== undefined ? { liveStateJson: safeState } : {}),
+    ...(params.liveStatus ? { liveStatus: params.liveStatus } : {}),
+    ...(params.liveLabel !== undefined ? { liveLabel: params.liveLabel.slice(0, 120) } : {}),
+    ...(typeof params.liveScore === 'number' ? { liveScore: Math.round(params.liveScore) } : {}),
+    ...(params.livePlayers ? { livePlayers: params.livePlayers.slice(0, 12) } : {}),
+    ...(params.liveWinnerText !== undefined ? { liveWinnerText: params.liveWinnerText.slice(0, 120) } : {}),
+    ...(params.liveMoveHistory ? { liveMoveHistory: params.liveMoveHistory.slice(-40) } : {}),
+    ...(typeof params.liveRound === 'number' ? { liveRound: params.liveRound } : {}),
+    ...(typeof params.liveMaxRounds === 'number' ? { liveMaxRounds: params.liveMaxRounds } : {}),
     startedAtMs: now,
     updatedAtMs: now,
   };
   await setDoc(doc(db, 'arcade_broadcasts', id), docData);
-  await updateArcadeMatchState(params.matchId, { broadcastId: id }).catch(() => {});
+  if (params.matchId && !params.matchId.startsWith('solo_')) {
+    await updateArcadeMatchState(params.matchId, { broadcastId: id }).catch(() => {});
+  }
   return docData;
+}
+
+export async function updateArcadeBroadcastSnapshot(
+  broadcastId: string,
+  patch: Partial<{
+    liveStateJson: string;
+    liveStatus: 'waiting' | 'playing' | 'finished';
+    liveLabel: string;
+    liveScore: number;
+    livePlayers: ArcadeBroadcastPlayerSnap[];
+    liveWinnerText: string;
+    liveMoveHistory: string[];
+    liveRound: number;
+    liveMaxRounds: number;
+  }>
+): Promise<void> {
+  if (!broadcastId || !auth.currentUser || !auth.currentUser.emailVerified) return;
+  const payload: Record<string, unknown> = { updatedAtMs: Date.now() };
+  if (typeof patch.liveStateJson === 'string') {
+    if (patch.liveStateJson.length > MAX_BROADCAST_STATE_BYTES) return;
+    payload.liveStateJson = patch.liveStateJson;
+  }
+  if (patch.liveStatus) payload.liveStatus = patch.liveStatus;
+  if (patch.liveLabel !== undefined) payload.liveLabel = patch.liveLabel.slice(0, 120);
+  if (typeof patch.liveScore === 'number') payload.liveScore = Math.round(patch.liveScore);
+  if (Array.isArray(patch.livePlayers)) payload.livePlayers = patch.livePlayers.slice(0, 12);
+  if (patch.liveWinnerText !== undefined) payload.liveWinnerText = patch.liveWinnerText.slice(0, 120);
+  if (Array.isArray(patch.liveMoveHistory)) payload.liveMoveHistory = patch.liveMoveHistory.slice(-40);
+  if (typeof patch.liveRound === 'number') payload.liveRound = patch.liveRound;
+  if (typeof patch.liveMaxRounds === 'number') payload.liveMaxRounds = patch.liveMaxRounds;
+  await updateDoc(doc(db, 'arcade_broadcasts', broadcastId), payload).catch(() => {});
 }
 
 export function subscribeArcadeBroadcast(

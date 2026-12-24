@@ -40,16 +40,22 @@ service cloud.firestore {
       return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    function hasAdminRoleDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admin_roles/$(request.auth.uid));
+    }
+
     function adminRole() {
       return isVerifiedUser() && request.auth.token.email == 'fawwaaz946@gmail.com'
         ? 'super_admin'
         : (hasAdminDoc()
             ? get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'super_admin')
-            : 'user');
+            : (hasAdminRoleDoc()
+                ? get(/databases/$(database)/documents/admin_roles/$(request.auth.uid)).data.get('role', 'user')
+                : 'user'));
     }
 
     function isAdmin() {
-      return adminRole() in ['super_admin', 'event_admin', 'moderator'];
+      return adminRole() in ['super_admin', 'admin', 'event_admin', 'moderator', 'game_manager', 'content_manager', 'support'];
     }
 
     function isSuperAdmin() {
@@ -57,11 +63,11 @@ service cloud.firestore {
     }
 
     function isEventAdmin() {
-      return adminRole() in ['super_admin', 'event_admin'];
+      return adminRole() in ['super_admin', 'admin', 'event_admin'];
     }
 
     function isModerator() {
-      return adminRole() in ['super_admin', 'moderator'];
+      return adminRole() in ['super_admin', 'admin', 'moderator'];
     }
 
     function isValidCategory(cat) {
@@ -172,13 +178,25 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidAnnouncementMedia(data) {
+      return (!('mediaUrl' in data) || (
+        data.mediaUrl is string && (
+          data.mediaUrl == ''
+          || (data.mediaUrl.size() <= 600 && data.mediaUrl.matches('^https://[^ ]+$') && !data.mediaUrl.matches('.*[<>"].*'))
+          || (data.mediaUrl.size() <= 320000 && data.mediaUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'))
+        )
+      ))
+      && (!('mediaType' in data) || data.mediaType in ['', 'image', 'video']);
+    }
+
     function isValidAnnouncement(data) {
       return data.keys().hasAll(['title', 'body', 'type', 'active', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'body', 'type', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'body', 'type', 'active', 'mediaUrl', 'mediaType', 'createdBy', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 400
         && data.type in ['info', 'event', 'warning']
         && data.active is bool
+        && isValidAnnouncementMedia(data)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -396,7 +414,7 @@ service cloud.firestore {
         && isValidAnnouncement(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'type', 'active', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'type', 'active', 'mediaUrl', 'mediaType', 'updatedAt']);
       allow delete: if isValidId(announcementId) && isEventAdmin();
     }
 
@@ -979,9 +997,12 @@ service cloud.firestore {
       allow list: if resource.data.isPublic == true || isAdmin() || (isSignedIn() && resource.data.hostUid == request.auth.uid);
       allow create: if isValidId(broadcastId) && isVerifiedUser()
         && incoming().hostUid == request.auth.uid
-        && incoming().status == 'live';
+        && incoming().status == 'live'
+        && incoming().matchId is string && incoming().matchId.size() <= 100
+        && (!('liveStateJson' in incoming()) || (incoming().liveStateJson is string && incoming().liveStateJson.size() <= 150000));
       allow update: if isValidId(broadcastId) && isVerifiedUser()
-        && (existing().hostUid == request.auth.uid || isAdmin() || isModerator());
+        && (existing().hostUid == request.auth.uid || isAdmin() || isModerator())
+        && (!('liveStateJson' in incoming()) || (incoming().liveStateJson is string && incoming().liveStateJson.size() <= 150000));
       allow delete: if isValidId(broadcastId) && (isSuperAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
 
       match /viewers/{viewerId} {
@@ -1192,6 +1213,153 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAtMs is int;
       allow delete: if isValidId(targetUid) && isAdmin();
+    }
+
+    // 50. Player / Room / Match QR Tokens (revocable & expiring; never expose PII)
+    match /player_qr_tokens/{tokenId} {
+      allow get: if isValidId(tokenId);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(tokenId) && isVerifiedUser()
+        && incoming().tokenId == tokenId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().kind == 'player'
+        && incoming().revoked is bool
+        && incoming().expiresAtMs is int
+        && incoming().createdAtMs is int;
+      allow update: if isValidId(tokenId) && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().ownerUid == existing().ownerUid;
+      allow delete: if isValidId(tokenId) && (isSuperAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+    }
+
+    match /room_qr_tokens/{tokenId} {
+      allow get: if isValidId(tokenId);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(tokenId) && isVerifiedUser()
+        && incoming().tokenId == tokenId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().kind in ['room', 'tv_controller']
+        && incoming().revoked is bool
+        && incoming().expiresAtMs is int && incoming().expiresAtMs > 0
+        && incoming().createdAtMs is int;
+      allow update: if isValidId(tokenId) && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().ownerUid == existing().ownerUid;
+      allow delete: if isValidId(tokenId) && (isSuperAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+    }
+
+    match /match_qr_tokens/{tokenId} {
+      allow get: if isValidId(tokenId);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(tokenId) && isVerifiedUser()
+        && incoming().tokenId == tokenId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().kind == 'match'
+        && incoming().revoked is bool
+        && incoming().expiresAtMs is int && incoming().expiresAtMs > 0
+        && incoming().createdAtMs is int;
+      allow update: if isValidId(tokenId) && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().ownerUid == existing().ownerUid;
+      allow delete: if isValidId(tokenId) && (isSuperAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+    }
+
+    // 51. Unified Inbox Items (Notifications, Official Admin Messages, Game Invites)
+    match /inbox_items/{itemId} {
+      allow get, list: if isAdmin() || (isVerifiedUser()
+        && (resource.data.recipientUid == request.auth.uid || resource.data.recipientUid == 'ALL'));
+      allow create: if isValidId(itemId) && isVerifiedUser()
+        && incoming().category in ['notification', 'admin_message', 'invite']
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 120
+        && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 600
+        && incoming().priority in ['normal', 'high', 'urgent']
+        && incoming().createdAtMs is int
+        && (
+          isAdmin()
+          || (incoming().category == 'invite'
+              && incoming().senderUid == request.auth.uid
+              && incoming().senderOfficial == false
+              && incoming().recipientUid != 'ALL')
+        );
+      allow update: if isValidId(itemId) && isVerifiedUser()
+        && (
+          isAdmin()
+          || ((existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')
+              && incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'deletedByUids', 'archivedByUids', 'acceptedByUids', 'declinedByUids']))
+        );
+      allow delete: if isValidId(itemId) && isSuperAdmin();
+    }
+
+    // 52. Per-User Inbox Notification Preferences
+    match /inbox_preferences/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().allowNotifications is bool
+        && incoming().allowAdminMessages is bool
+        && incoming().allowInvites is bool
+        && incoming().allowChat is bool
+        && incoming().browserPushEnabled is bool;
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // 53. Avatar Metadata (Firebase Storage HTTPS URL ONLY — zero Base64 allowed!)
+    match /avatar_metadata/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().downloadUrl is string
+        && incoming().downloadUrl.size() <= 600
+        && incoming().downloadUrl.matches('^https://.*')
+        && incoming().storagePath is string && incoming().storagePath.size() <= 200
+        && incoming().mimeType in ['image/webp', 'image/jpeg', 'image/png']
+        && incoming().sizeBytes is int && incoming().sizeBytes > 0 && incoming().sizeBytes <= 5242880
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isModerator());
+    }
+
+    // 54. Granular Profile Privacy Settings
+    match /profile_settings/{userId} {
+      allow get: if isValidId(userId) && (isSignedIn() || isAdmin());
+      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().privacy is map
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 55. Delegated Ecosystem Admin Roles (Strictly managed by Super Admin)
+    match /admin_roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isSuperAdmin()
+        && incoming().uid == userId
+        && incoming().email is string && incoming().email.size() <= 120
+        && incoming().displayName is string && incoming().displayName.size() <= 32
+        && incoming().role in ['super_admin', 'admin', 'moderator', 'game_manager', 'content_manager', 'support']
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // 56. Ecosystem Admin Activity Audit Logs (Immutable)
+    match /admin_activity_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin()
+        && incoming().actorUid == request.auth.uid
+        && incoming().action is string && incoming().action.size() <= 64
+        && incoming().section is string && incoming().section.size() <= 48
+        && incoming().summary is string && incoming().summary.size() <= 220
+        && incoming().createdAtMs is int;
+      allow update, delete: if false;
+    }
+
+    // 57. Website CMS Current & Version History (Public read current, Admin write)
+    match /admin_cms_versions/{docId} {
+      allow get: if docId == 'current' || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId) && adminRole() in ['super_admin', 'admin', 'content_manager'];
+      allow delete: if isValidId(docId) && isSuperAdmin();
     }
   }
 }

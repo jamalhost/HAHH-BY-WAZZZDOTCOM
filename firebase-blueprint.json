@@ -101,13 +101,15 @@
     },
     "Announcement": {
       "title": "Announcement",
-      "description": "In-app announcements displayed on the home screen.",
+      "description": "In-app announcements displayed on the home screen, optionally including uploaded image or video media.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "maxLength": 120 },
         "body": { "type": "string", "maxLength": 400 },
         "type": { "type": "string", "enum": ["info", "event", "warning"] },
         "active": { "type": "boolean" },
+        "mediaUrl": { "type": "string", "maxLength": 320000 },
+        "mediaType": { "type": "string", "enum": ["", "image", "video"] },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -412,6 +414,46 @@
     "/user_titles/{targetUid}": {
       "schema": { "type": "object" },
       "description": "Custom display title badges assigned by admins to players and admins."
+    },
+    "/player_qr_tokens/{tokenId}": {
+      "schema": { "type": "object" },
+      "description": "Revocable player profile QR tokens without PII."
+    },
+    "/room_qr_tokens/{tokenId}": {
+      "schema": { "type": "object" },
+      "description": "Expiring room and TV controller QR tokens."
+    },
+    "/match_qr_tokens/{tokenId}": {
+      "schema": { "type": "object" },
+      "description": "Expiring match invite QR tokens."
+    },
+    "/inbox_items/{itemId}": {
+      "schema": { "type": "object" },
+      "description": "Unified inbox notifications, official admin messages, and game invites."
+    },
+    "/inbox_preferences/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Per-user inbox notification and browser push preferences."
+    },
+    "/avatar_metadata/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Firebase Storage HTTPS avatar download URL metadata (no raw Base64)."
+    },
+    "/profile_settings/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Granular per-field privacy visibility settings per player."
+    },
+    "/admin_roles/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Delegated ecosystem admin roles managed strictly by super_admin."
+    },
+    "/admin_activity_logs/{logId}": {
+      "schema": { "type": "object" },
+      "description": "Immutable audit logs for ecosystem admin actions."
+    },
+    "/admin_cms_versions/{docId}": {
+      "schema": { "type": "object" },
+      "description": "Website CMS current content and restorable version snapshots."
     }
   }
 }

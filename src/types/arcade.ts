@@ -136,10 +136,28 @@ export interface ArcadeQueueEntry {
   updatedAtMs: number;
 }
 
+export interface ArcadeBroadcastPlayerSnap {
+  uid: string;
+  displayName: string;
+  seat: number;
+  score: number;
+  ready?: boolean;
+}
+
+export interface ArcadeLiveStateSnapshot {
+  stateJson: string;
+  label?: string;
+  score?: number;
+  status?: 'waiting' | 'playing' | 'finished';
+  moveHistory?: string[];
+  winnerText?: string;
+}
+
 export interface ArcadeBroadcastDoc {
   id: string; // broadcastId
   matchId: string;
   gameId: ArcadeGameId;
+  sourceType?: ArcadePlayMode;
   title: string;
   hostUid: string;
   hostName: string;
@@ -151,6 +169,15 @@ export interface ArcadeBroadcastDoc {
   infoVisible: boolean;
   allowReplay: boolean;
   viewerCount: number;
+  liveStateJson?: string;
+  liveStatus?: 'waiting' | 'playing' | 'finished';
+  liveLabel?: string;
+  liveScore?: number;
+  livePlayers?: ArcadeBroadcastPlayerSnap[];
+  liveWinnerText?: string;
+  liveMoveHistory?: string[];
+  liveRound?: number;
+  liveMaxRounds?: number;
   startedAtMs: number;
   updatedAtMs: number;
 }

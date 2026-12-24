@@ -343,10 +343,17 @@ export async function saveAnnouncementAdmin(item: {
   body: string;
   type: 'info' | 'event' | 'warning';
   active: boolean;
+  mediaUrl?: string;
+  mediaType?: '' | 'image' | 'video';
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user) return;
   const path = 'announcements';
+  const cleanMediaUrl = (item.mediaUrl || '').trim();
+  const cleanMediaType: '' | 'image' | 'video' =
+    cleanMediaUrl && (item.mediaType === 'image' || item.mediaType === 'video')
+      ? item.mediaType
+      : '';
   try {
     if (item.id && isValidDocId(item.id)) {
       await updateDoc(doc(db, path, item.id), {
@@ -354,6 +361,8 @@ export async function saveAnnouncementAdmin(item: {
         body: item.body.trim().slice(0, 400),
         type: item.type,
         active: item.active,
+        mediaUrl: cleanMediaUrl,
+        mediaType: cleanMediaType,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -362,6 +371,8 @@ export async function saveAnnouncementAdmin(item: {
         body: item.body.trim().slice(0, 400),
         type: item.type,
         active: item.active,
+        mediaUrl: cleanMediaUrl,
+        mediaType: cleanMediaType,
         createdBy: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

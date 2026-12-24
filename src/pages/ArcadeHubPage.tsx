@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -24,10 +24,12 @@ import {
 import {
   ArcadeAiDifficulty,
   ArcadeBroadcastDoc,
+  ArcadeBroadcastPlayerSnap,
   ArcadeCategory,
   ArcadeGameDef,
   ArcadeGameId,
   ArcadeGameSettingsDoc,
+  ArcadeLiveStateSnapshot,
   ArcadeMatchDoc,
   ArcadePlayerStatsDoc,
   ArcadePlayMode,
@@ -61,10 +63,12 @@ import {
   subscribeArcadeMatch,
   subscribeQueueEntry,
   syncArcadePlayerStats,
+  updateArcadeBroadcastSnapshot,
   updateArcadeMatchState,
 } from '../lib/arcadeService';
 import type { FeatureLockConfig } from '../types/adminControl';
 import { ArcadePartyHud, ArcadePartyLobby } from '../components/arcade/ArcadePartyLobby';
+import { UnifiedArcadeDiscovery } from '../components/arcade/UnifiedArcadeDiscovery';
 import { submitBestRecordForArcade } from '../lib/bestRecordService';
 import { isRatingGame } from '../game/bestRecords';
 import { ChessGame } from '../components/arcade/ChessGame';
@@ -94,7 +98,10 @@ interface ArcadeHubPageProps {
   onSignIn: () => void;
   onOpenTv: (broadcastId?: string) => void;
   onOpenTournaments: () => void;
-  onOpenPlayroom?: () => void;
+  onOpenPlayroom?: (gameId?: string) => void;
+  onOpenFamily?: () => void;
+  onOpenJoinPage?: (code?: string) => void;
+  onOpenDailyQuiz?: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -109,6 +116,9 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   onOpenTv,
   onOpenTournaments,
   onOpenPlayroom,
+  onOpenFamily,
+  onOpenJoinPage,
+  onOpenDailyQuiz,
   onShowToast,
 }) => {
   const [hubTab, setHubTab] = useState<'games' | 'stats' | 'leaderboard'>('games');
@@ -151,6 +161,114 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   const [reportBusy, setReportBusy] = useState(false);
 
   const recordedOnlineMatchesRef = useRef<Set<string>>(new Set());
+  const latestLiveSnapRef = useRef<ArcadeLiveStateSnapshot | null>(null);
+  const lastPushedSnapKeyRef = useRef<string>('');
+  const pushTimerRef = useRef<number | null>(null);
+  const activeBroadcastRef = useRef<ArcadeBroadcastDoc | null>(null);
+  const activeMatchRef = useRef<ArcadeMatchDoc | null>(null);
+  const userRef = useRef<FirebaseUser | null>(user);
+  const displayNameRef = useRef<string>(displayName);
+
+  activeBroadcastRef.current = activeBroadcast;
+  activeMatchRef.current = activeMatch;
+  userRef.current = user;
+  displayNameRef.current = displayName;
+
+  const buildPlayersSnap = useCallback(
+    (m: ArcadeMatchDoc | null, fallbackScore = 0): ArcadeBroadcastPlayerSnap[] => {
+      if (m) {
+        return Object.values(m.players)
+          .sort((a, b) => a.seat - b.seat)
+          .map((p) => ({
+            uid: p.uid,
+            displayName: p.displayName,
+            seat: p.seat,
+            score: p.score || 0,
+            ready: p.ready,
+          }));
+      }
+      return [
+        {
+          uid: userRef.current?.uid || 'solo',
+          displayName: displayNameRef.current || 'Pemain',
+          seat: 0,
+          score: fallbackScore,
+          ready: true,
+        },
+      ];
+    },
+    []
+  );
+
+  const flushBroadcastSnapshot = useCallback(
+    (immediate = false) => {
+      const b = activeBroadcastRef.current;
+      const u = userRef.current;
+      if (!b || b.status !== 'live' || !u || b.hostUid !== u.uid) return;
+
+      const doPush = () => {
+        pushTimerRef.current = null;
+        const currB = activeBroadcastRef.current;
+        const currU = userRef.current;
+        if (!currB || currB.status !== 'live' || !currU || currB.hostUid !== currU.uid) return;
+        const snap = latestLiveSnapRef.current;
+        const m = activeMatchRef.current;
+        const players = buildPlayersSnap(m, snap?.score || 0);
+        const liveStatus: 'waiting' | 'playing' | 'finished' =
+          m?.status === 'finished' || snap?.status === 'finished'
+            ? 'finished'
+            : m?.status === 'waiting'
+              ? 'waiting'
+              : 'playing';
+        const winnerText =
+          m?.status === 'finished' && m.winReason
+            ? m.winnerUid === 'draw'
+              ? `Seri · ${m.winReason}`
+              : `${m.players[m.winnerUid]?.displayName || 'Pemenang'} · ${m.winReason}`
+            : snap?.winnerText || '';
+        const payload = {
+          ...(snap ? { liveStateJson: snap.stateJson } : {}),
+          liveStatus,
+          liveLabel: m?.lastMoveText || snap?.label || '',
+          liveScore: typeof snap?.score === 'number' ? snap.score : 0,
+          livePlayers: players,
+          liveWinnerText: winnerText,
+          liveMoveHistory: (m?.moveHistory?.length ? m.moveHistory : snap?.moveHistory) || [],
+          ...(m ? { liveRound: m.roundNumber, liveMaxRounds: m.maxRounds } : {}),
+        };
+        const dedupeKey = JSON.stringify(payload);
+        if (dedupeKey === lastPushedSnapKeyRef.current) return;
+        lastPushedSnapKeyRef.current = dedupeKey;
+        void updateArcadeBroadcastSnapshot(currB.id, payload);
+      };
+
+      if (immediate) {
+        if (pushTimerRef.current) {
+          window.clearTimeout(pushTimerRef.current);
+          pushTimerRef.current = null;
+        }
+        doPush();
+        return;
+      }
+      if (pushTimerRef.current !== null) return;
+      pushTimerRef.current = window.setTimeout(doPush, 750);
+    },
+    [buildPlayersSnap]
+  );
+
+  const handleLiveState = useCallback(
+    (snap: ArcadeLiveStateSnapshot) => {
+      latestLiveSnapRef.current = snap;
+      flushBroadcastSnapshot(false);
+    },
+    [flushBroadcastSnapshot]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOnline) return;
@@ -166,26 +284,47 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
       .finally(() => setLbLoading(false));
   }, [hubTab, lbGameId]);
 
-  // Subscribe active online match
+  // Subscribe active online match (also handles kick removal & live TV sync)
   useEffect(() => {
     if (!activeMatch?.id) return;
     const unsub = subscribeArcadeMatch(activeMatch.id, (updated) => {
-      if (updated) setActiveMatch(updated);
+      if (!updated) {
+        setActiveMatch(null);
+        setActiveBroadcast(null);
+        onShowToast('Ruang pertandingan sudah ditutup.');
+        return;
+      }
+      if (user && !updated.playerUids.includes(user.uid)) {
+        setActiveMatch(null);
+        setActiveBroadcast(null);
+        onShowToast('Kamu dikeluarkan dari room oleh host.');
+        return;
+      }
+      setActiveMatch(updated);
+      activeMatchRef.current = updated;
+      flushBroadcastSnapshot(false);
     });
     return () => unsub();
-  }, [activeMatch?.id]);
+  }, [activeMatch?.id, user?.uid, flushBroadcastSnapshot, onShowToast]);
 
   // Subscribe matchmaking queue
   useEffect(() => {
     if (!queueId) return;
     const unsub = subscribeQueueEntry(queueId, (entry) => {
       if (entry?.status === 'matched' && entry.matchedMatchId) {
+        const matchedId = entry.matchedMatchId;
         setQueueId('');
-        subscribeOnceAndOpenMatch(entry.matchedMatchId);
+        if (user && user.emailVerified) {
+          joinArcadeMatch(matchedId, { uid: user.uid, displayName, avatarId })
+            .then((joined) => setActiveMatch(joined))
+            .catch(() => subscribeOnceAndOpenMatch(matchedId));
+        } else {
+          subscribeOnceAndOpenMatch(matchedId);
+        }
       }
     });
     return () => unsub();
-  }, [queueId]);
+  }, [queueId, user, displayName, avatarId]);
 
   const subscribeOnceAndOpenMatch = (matchId: string) => {
     const stop = subscribeArcadeMatch(matchId, (m) => {
@@ -464,6 +603,8 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
     setSelectedMode(game.modes.includes('solo') ? 'solo' : game.modes[0]);
     setActiveMatch(null);
     setActiveBroadcast(null);
+    latestLiveSnapRef.current = null;
+    lastPushedSnapKeyRef.current = '';
     setLobbyError('');
     if (queueId) {
       cancelMatchmakingQueue(queueId).catch(() => {});
@@ -477,9 +618,14 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
       cancelMatchmakingQueue(queueId).catch(() => {});
       setQueueId('');
     }
+    if (activeBroadcast && activeBroadcast.status === 'live') {
+      endArcadeBroadcast(activeBroadcast.id).catch(() => {});
+    }
     setSelectedGameId(null);
     setActiveMatch(null);
     setActiveBroadcast(null);
+    latestLiveSnapRef.current = null;
+    lastPushedSnapKeyRef.current = '';
     setLobbyError('');
   };
 
@@ -576,19 +722,44 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   };
 
   const handleStartBroadcast = async () => {
-    if (!activeMatch || !user || !selectedGame) return;
+    if (!selectedGame) return;
+    if (!user || !user.emailVerified) {
+      onSignIn();
+      return;
+    }
     setTvBusy(true);
     try {
+      const snap = latestLiveSnapRef.current;
+      const sourceType: ArcadePlayMode = activeMatch ? activeMatch.mode : selectedMode;
+      const title = activeMatch
+        ? `${selectedGame.name} · ${activeMatch.mode === 'party' ? 'Party' : 'Duel'} ${activeMatch.code}`
+        : `${selectedGame.name} · Solo ${displayName}`;
       const b = await createArcadeBroadcast({
-        matchId: activeMatch.id,
-        gameId: activeMatch.gameId,
-        title: `${selectedGame.name} · Room ${activeMatch.code}`,
+        matchId: activeMatch ? activeMatch.id : '',
+        gameId: selectedGame.id,
+        sourceType,
+        title,
         hostUid: user.uid,
         hostName: displayName,
         isPublic: tvIsPublic,
         chatEnabled: tvChatEnabled,
+        liveStateJson: snap?.stateJson,
+        liveStatus:
+          activeMatch?.status === 'finished' || snap?.status === 'finished'
+            ? 'finished'
+            : activeMatch?.status === 'waiting'
+              ? 'waiting'
+              : 'playing',
+        liveLabel: activeMatch?.lastMoveText || snap?.label || '',
+        liveScore: typeof snap?.score === 'number' ? snap.score : 0,
+        livePlayers: buildPlayersSnap(activeMatch, snap?.score || 0),
+        liveWinnerText: snap?.winnerText || '',
+        liveMoveHistory: (activeMatch?.moveHistory?.length ? activeMatch.moveHistory : snap?.moveHistory) || [],
+        ...(activeMatch ? { liveRound: activeMatch.roundNumber, liveMaxRounds: activeMatch.maxRounds } : {}),
       });
+      lastPushedSnapKeyRef.current = '';
       setActiveBroadcast(b);
+      activeBroadcastRef.current = b;
       onShowToast(`Siaran HAH?! TV aktif: ${b.id}`);
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Gagal memulai siaran TV.');
@@ -928,6 +1099,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               onlineMatch={canOnline ? activeMatch : null}
               onFinishLocal={(p) => handleFinishLocal('chess', p)}
               onFinishOnline={handleFinishOnline}
+              onLiveState={handleLiveState}
             />
           );
         case 'xo':
@@ -938,6 +1110,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               onlineMatch={canOnline ? activeMatch : null}
               onFinishLocal={(p) => handleFinishLocal('xo', p)}
               onFinishOnline={handleFinishOnline}
+              onLiveState={handleLiveState}
             />
           );
         case 'connect':
@@ -948,6 +1121,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               onlineMatch={canOnline ? activeMatch : null}
               onFinishLocal={(p) => handleFinishLocal('connect', p)}
               onFinishOnline={handleFinishOnline}
+              onLiveState={handleLiveState}
             />
           );
         case 'checkers':
@@ -958,33 +1132,80 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               onlineMatch={canOnline ? activeMatch : null}
               onFinishLocal={(p) => handleFinishLocal('checkers', p)}
               onFinishOnline={handleFinishOnline}
+              onLiveState={handleLiveState}
             />
           );
         case 'memory':
-          return <MemoryGame onFinishLocal={(p) => handleFinishLocal('memory', p)} />;
+          return (
+            <MemoryGame
+              onFinishLocal={(p) => handleFinishLocal('memory', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'word':
           return (
             <WordGame
               customWords={wordBank}
               onFinishLocal={(p) => handleFinishLocal('word', p)}
+              onLiveState={handleLiveState}
             />
           );
         case 'sudoku':
-          return <SudokuGame onFinishLocal={(p) => handleFinishLocal('sudoku', p)} />;
+          return (
+            <SudokuGame
+              onFinishLocal={(p) => handleFinishLocal('sudoku', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'mines':
-          return <MinesGame onFinishLocal={(p) => handleFinishLocal('mines', p)} />;
+          return (
+            <MinesGame
+              onFinishLocal={(p) => handleFinishLocal('mines', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'reaction':
-          return <ReactionGame onFinishLocal={(p) => handleFinishLocal('reaction', p)} />;
+          return (
+            <ReactionGame
+              onFinishLocal={(p) => handleFinishLocal('reaction', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'g2048':
-          return <Game2048 onFinishLocal={(p) => handleFinishLocal('g2048', p)} />;
+          return (
+            <Game2048
+              onFinishLocal={(p) => handleFinishLocal('g2048', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'blocks':
-          return <BlocksGame onFinishLocal={(p) => handleFinishLocal('blocks', p)} />;
+          return (
+            <BlocksGame
+              onFinishLocal={(p) => handleFinishLocal('blocks', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'draw':
-          return <DrawGame onFinishLocal={(p) => handleFinishLocal('draw', p)} />;
+          return (
+            <DrawGame
+              onFinishLocal={(p) => handleFinishLocal('draw', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'battleship':
-          return <BattleshipGame onFinishLocal={(p) => handleFinishLocal('battleship', p)} />;
+          return (
+            <BattleshipGame
+              onFinishLocal={(p) => handleFinishLocal('battleship', p)}
+              onLiveState={handleLiveState}
+            />
+          );
         case 'maze':
-          return <MazeGame onFinishLocal={(p) => handleFinishLocal('maze', p)} />;
+          return (
+            <MazeGame
+              onFinishLocal={(p) => handleFinishLocal('maze', p)}
+              onLiveState={handleLiveState}
+            />
+          );
       }
     };
 
@@ -996,10 +1217,17 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
             myUid={user?.uid}
             myDisplayName={displayName}
             isMuted={isMuted}
+            onOpenTvModal={() => setTvModalOpen(true)}
+            isBroadcasting={Boolean(activeBroadcast && activeBroadcast.status === 'live')}
+            broadcastCode={activeBroadcast?.id}
             onShowToast={onShowToast}
             onLeave={() => {
+              if (activeBroadcast && activeBroadcast.status === 'live') {
+                endArcadeBroadcast(activeBroadcast.id).catch(() => {});
+              }
               setActiveMatch(null);
               setActiveBroadcast(null);
+              lastPushedSnapKeyRef.current = '';
             }}
           />
         ) : (
@@ -1042,32 +1270,56 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-2xl p-1">
-            {selectedGame.modes.map((m) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedGame.supportsTv && (
               <button
-                key={m}
                 type="button"
-                onClick={() => {
-                  setSelectedMode(m);
-                  setActiveMatch(null);
-                  setActiveBroadcast(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold uppercase tracking-wide cursor-pointer ${
-                  selectedMode === m
-                    ? 'bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827]'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                onClick={() => setTvModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 rounded-xl text-xs font-extrabold px-3.5 py-2 cursor-pointer border-2 border-slate-900 dark:border-slate-700 ${
+                  activeBroadcast && activeBroadcast.status === 'live'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-[#A855F7] text-white'
                 }`}
               >
-                {m}
+                <Tv className="w-3.5 h-3.5" />
+                {activeBroadcast && activeBroadcast.status === 'live'
+                  ? `Live TV · ${activeBroadcast.id}`
+                  : 'WATCH ON TV'}
               </button>
-            ))}
+            )}
+
+            <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-2xl p-1">
+              {selectedGame.modes.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    if (activeBroadcast && activeBroadcast.status === 'live') {
+                      endArcadeBroadcast(activeBroadcast.id).catch(() => {});
+                    }
+                    setSelectedMode(m);
+                    setActiveMatch(null);
+                    setActiveBroadcast(null);
+                    latestLiveSnapRef.current = null;
+                    lastPushedSnapKeyRef.current = '';
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold uppercase tracking-wide cursor-pointer ${
+                    selectedMode === m
+                      ? 'bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827]'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         {renderGameBody(selectedGame)}
 
-        {/* Watch on TV Modal */}
-        {tvModalOpen && activeMatch && (
+        {/* Watch on TV Modal — Works for Solo, Duel, AND Party! */}
+        {tvModalOpen && (
           <div
             role="dialog"
             aria-modal="true"
@@ -1139,32 +1391,53 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               ) : (
                 <div className="space-y-4">
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Siarkan pertandingan ini ke layar Smart TV, laptop, atau browser lain. Penonton hanya dapat melihat (tidak bisa menggerakkan bidak).
+                    Siarkan permainan <strong>{selectedGame.name}</strong> ({activeMatch ? activeMatch.mode.toUpperCase() : 'SOLO'}) ke layar Smart TV, laptop, atau HP lain. Penonton dapat menonton <strong>tanpa login</strong> dalam mode hanya baca.
                   </p>
-                  <label className="flex items-center gap-2 text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={tvIsPublic}
-                      onChange={(e) => setTvIsPublic(e.target.checked)}
-                    />
-                    Siaran Publik (tanpa kode akses)
-                  </label>
-                  <label className="flex items-center gap-2 text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={tvChatEnabled}
-                      onChange={(e) => setTvChatEnabled(e.target.checked)}
-                    />
-                    Aktifkan obrolan penonton
-                  </label>
-                  <button
-                    type="button"
-                    disabled={tvBusy}
-                    onClick={handleStartBroadcast}
-                    className="w-full rounded-xl bg-[#A855F7] text-white font-display font-extrabold text-sm py-3 cursor-pointer disabled:opacity-50"
-                  >
-                    {tvBusy ? 'Memulai...' : 'Mulai Siaran Live'}
-                  </button>
+                  {!user || !user.emailVerified ? (
+                    <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-4 text-center space-y-3">
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Masuk dengan Google terlebih dahulu untuk membuat kode siaran HAH?! TV.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTvModalOpen(false);
+                          onSignIn();
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] text-white text-xs font-extrabold px-5 py-2.5 cursor-pointer"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        Masuk dengan Google
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <label className="flex items-center gap-2 text-sm font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={tvIsPublic}
+                          onChange={(e) => setTvIsPublic(e.target.checked)}
+                        />
+                        Siaran Publik (tanpa kode akses)
+                      </label>
+                      <label className="flex items-center gap-2 text-sm font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={tvChatEnabled}
+                          onChange={(e) => setTvChatEnabled(e.target.checked)}
+                        />
+                        Aktifkan obrolan penonton
+                      </label>
+                      <button
+                        type="button"
+                        disabled={tvBusy}
+                        onClick={handleStartBroadcast}
+                        className="w-full rounded-xl bg-[#A855F7] text-white font-display font-extrabold text-sm py-3 cursor-pointer disabled:opacity-50"
+                      >
+                        {tvBusy ? 'Memulai...' : 'Mulai Siaran Live'}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1230,55 +1503,11 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Hero Banner */}
-      <section className="rounded-3xl bg-[#111827] text-white border-2 border-[#111827] p-6 sm:p-8 relative overflow-hidden hah-card-shadow-dark">
-        <div
-          aria-hidden="true"
-          className="absolute -top-20 -right-16 w-60 h-60 rounded-full bg-[#A855F7]/30 pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -bottom-24 left-10 w-56 h-56 rounded-full bg-[#2563EB]/25 pointer-events-none"
-        />
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-xl">
-            <p className="text-xs font-bold tracking-[0.2em] text-[#FACC15]">
-              PLAY. COMPETE. HAVE FUN.
-            </p>
-            <h1 className="font-display font-extrabold text-3xl sm:text-5xl tracking-tight leading-none">
-              HAH?! ARCADE
-            </h1>
-            <p className="text-sm text-slate-300">
-              14 mini-game interaktif mulai dari Catur lengkap dengan jam catur & AI Expert, Duel 1v1 real-time, puzzle otak, hingga siaran layar besar HAH?! TV.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onOpenTv('')}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-5 py-3 border-2 border-[#111827] hah-card-shadow-yellow cursor-pointer"
-            >
-              <Tv className="w-4 h-4" />
-              HAH?! TV
-            </button>
-            <button
-              type="button"
-              onClick={onOpenTournaments}
-              className="inline-flex items-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm px-5 py-3 border border-white/20 cursor-pointer"
-            >
-              <Trophy className="w-4 h-4 text-[#FACC15]" />
-              Turnamen
-            </button>
-          </div>
-        </div>
-      </section>
-
       {/* Hub Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 overflow-x-auto flex-nowrap pb-1">
+        <div className="flex flex-wrap items-center gap-2">
           {[
-            { id: 'games' as const, label: 'Game (14)', Icon: Gamepad2 },
+            { id: 'games' as const, label: 'Semua Game', Icon: Gamepad2 },
             { id: 'stats' as const, label: 'Statistik & Badge', Icon: Award },
             { id: 'leaderboard' as const, label: 'Peringkat', Icon: Trophy },
           ].map(({ id, label, Icon }) => (
@@ -1286,7 +1515,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               key={id}
               type="button"
               onClick={() => setHubTab(id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 border-2 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 border-2 cursor-pointer ${
                 hubTab === id
                   ? 'bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827] border-slate-900'
                   : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -1298,120 +1527,40 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
           ))}
         </div>
 
-        {hubTab === 'games' && (
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari game..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm"
-            />
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenTv('')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] px-3.5 py-2 text-xs font-extrabold cursor-pointer"
+          >
+            <Tv className="w-3.5 h-3.5" /> HAH?! TV Live
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTournaments}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-bold cursor-pointer"
+          >
+            <Trophy className="w-3.5 h-3.5 text-[#A855F7]" /> Turnamen
+          </button>
+        </div>
       </div>
 
-      {/* GAMES CATALOG */}
+      {/* UNIFIED ARCADE × PLAYROOM DISCOVERY CATALOG */}
       {hubTab === 'games' && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {(['all', 'strategy', 'brain', 'speed', 'casual', 'party'] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border cursor-pointer ${
-                  category === cat
-                    ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                {ARCADE_CATEGORY_META[cat].label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredGames.map((game) => {
-              const adminLock = arcadeGameLocks?.[game.id];
-              const cfg = gameSettings[game.id];
-              const isDisabled =
-                (adminLock && adminLock.status !== 'open') ||
-                (cfg && (!cfg.enabled || cfg.maintenance));
-              const lockLabel =
-                adminLock?.status === 'closed' ? 'Ditutup' : 'Maintenance';
-              const myRating = localStats.ratings[game.id] || DEFAULT_ARCADE_RATING;
-              const plays = localStats.gamesByGame[game.id] || 0;
-              const hasParty = game.modes.includes('party');
-              const hasOnlineDuel = ONLINE_SYNC_GAMES.has(game.id);
-
-              return (
-                <article
-                  key={game.id}
-                  className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 overflow-hidden flex flex-col hah-card-shadow-soft"
-                >
-                  <div
-                    className="h-28 p-4 flex items-end justify-between text-white relative"
-                    style={{
-                      background: `linear-gradient(135deg, ${game.gradientFrom}, ${game.gradientTo})`,
-                    }}
-                  >
-                    <span className="font-display font-extrabold text-4xl drop-shadow">
-                      {game.coverEmoji}
-                    </span>
-                    <div className="flex flex-col items-end gap-1">
-                      <span className="rounded-lg bg-black/35 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                        {ARCADE_CATEGORY_META[game.category].label}
-                      </span>
-                      {(hasParty || hasOnlineDuel) && (
-                        <span className="rounded-lg bg-[#FACC15] text-[#111827] px-2 py-0.5 text-[10px] font-extrabold">
-                          {hasOnlineDuel ? 'Duel & Party' : 'Solo & Party'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-4 flex-1 flex flex-col gap-3">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
-                          {game.name}
-                        </h2>
-                        {isDisabled && (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
-                            <Wrench className="w-3 h-3" />
-                            {lockLabel}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {game.tagline}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      <span>{game.minPlayers === game.maxPlayers ? '1 Pemain' : `${game.minPlayers}–${game.maxPlayers} Pemain`}</span>
-                      <span>· {game.modes.map((m) => m.toUpperCase()).join(' / ')}</span>
-                      {game.rated && <span className="text-[#2563EB] dark:text-[#FACC15]">· Elo {myRating}</span>}
-                      <span>· {plays}x main</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={Boolean(isDisabled)}
-                      onClick={() => openGame(game)}
-                      className="mt-auto w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#111827] dark:bg-[#FACC15] text-white dark:text-[#111827] font-display font-extrabold text-sm py-2.5 cursor-pointer disabled:opacity-45 hover:opacity-90 transition-opacity"
-                    >
-                      {isDisabled ? <Lock className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                      {isDisabled ? lockLabel : 'Play'}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </div>
+        <UnifiedArcadeDiscovery
+          arcadeGameLocks={arcadeGameLocks}
+          onLaunchArcadeGame={(gameId) => {
+            const found = ARCADE_GAMES_BY_ID[gameId];
+            if (found) openGame(found);
+          }}
+          onLaunchPlayroomTv={(pgId) => {
+            onOpenPlayroom?.(pgId);
+          }}
+          onOpenFamily={() => onOpenFamily?.()}
+          onOpenJoinPage={(code) => onOpenJoinPage?.(code)}
+          onOpenTournaments={onOpenTournaments}
+          onOpenDailyQuiz={() => onOpenDailyQuiz?.()}
+        />
       )}
 
       {/* STATS & ACHIEVEMENTS */}

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { generateMaze, MazeCell } from '../../arcade/engines/puzzleEngines';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 
 export const MazeGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [size, setSize] = useState(9);
   const [maze, setMaze] = useState<{ cells: MazeCell[]; checkpoints: number[]; goal: number }>(() =>
     generateMaze(9, 9)
@@ -42,15 +44,19 @@ export const MazeGame: React.FC<{
       const nc = dir === 1 ? c + 1 : dir === 3 ? c - 1 : c;
       const next = nr * size + nc;
       setPos(next);
-      if (maze.checkpoints.includes(next) && !visitedCp.includes(next)) {
-        setVisitedCp((prev) => [...prev, next]);
+      const nextVisited =
+        maze.checkpoints.includes(next) && !visitedCp.includes(next)
+          ? [...visitedCp, next]
+          : visitedCp;
+      if (nextVisited !== visitedCp) {
+        setVisitedCp(nextVisited);
       }
       if (next === maze.goal) {
         setWon(true);
         const sec = Math.max(1, Math.round((Date.now() - startedRef.current) / 1000));
         onFinishLocal?.({
           result: 'win',
-          score: Math.max(80, size * 30 - sec * 2 + visitedCp.length * 40),
+          score: Math.max(80, size * 30 - sec * 2 + nextVisited.length * 40),
           durationSec: sec,
         });
       }
@@ -59,11 +65,38 @@ export const MazeGame: React.FC<{
   );
 
   useEffect(() => {
+    if (!onLiveState) return;
+    const label = won
+      ? `Labirin (${size}×${size}) Selesai!`
+      : `Labirin ${size}×${size} · CP ${visitedCp.length}/${maze.checkpoints.length}`;
+    onLiveState({
+      stateJson: JSON.stringify({
+        size,
+        walls: maze.cells.map((c) => c.walls),
+        checkpoints: maze.checkpoints,
+        visitedCp,
+        goal: maze.goal,
+        pos,
+        won,
+      }),
+      label,
+      score: visitedCp.length * 40,
+      status: won ? 'finished' : 'playing',
+      winnerText: won ? label : '',
+    });
+  }, [onLiveState, size, maze, visitedCp, pos, won]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowUp' || e.key === 'w') { e.preventDefault(); move(0); }
-      else if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); move(1); }
-      else if (e.key === 'ArrowDown' || e.key === 's') { e.preventDefault(); move(2); }
-      else if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); move(3); }
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (e.key === 'ArrowUp' || k === 'w') { e.preventDefault(); move(0); }
+      else if (e.key === 'ArrowRight' || k === 'd') { e.preventDefault(); move(1); }
+      else if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); move(2); }
+      else if (e.key === 'ArrowLeft' || k === 'a') { e.preventDefault(); move(3); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Lightbulb, RotateCcw, Undo2 } from 'lucide-react';
-import { ArcadeAiDifficulty, ArcadeMatchDoc } from '../../types/arcade';
+import { ArcadeAiDifficulty, ArcadeLiveStateSnapshot, ArcadeMatchDoc } from '../../types/arcade';
 import {
   applyChessMove,
   ChessColor,
@@ -143,6 +143,7 @@ interface ChessGameProps {
     difficulty: ArcadeAiDifficulty;
   }) => void;
   onFinishOnline?: (winnerUid: string, reason: string) => void;
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
 }
 
 export const ChessGame: React.FC<ChessGameProps> = ({
@@ -151,6 +152,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
   onlineMatch = null,
   onFinishLocal,
   onFinishOnline,
+  onLiveState,
 }) => {
   const isOnline = (mode === 'duel' || mode === 'party') && Boolean(onlineMatch);
 
@@ -452,6 +454,22 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           : `Mode Penonton · Giliran ${activeState.turn === 'w' ? 'Putih' : 'Hitam'}`
       : `Giliran ${activeState.turn === 'w' ? 'Putih' : 'Hitam'}`;
   }, [onlineMatch, timeoutWinner, resigned, status, activeState.turn, aiThinking, isOnline, isMyTurn, seatColor, isPlayerInOnlineMatch]);
+
+  // Emit live snapshot for HAH?! TV (Solo + Duel + Party)
+  useEffect(() => {
+    if (!onLiveState) return;
+    onLiveState({
+      stateJson: JSON.stringify({
+        fen: stateToFen(activeState),
+        positionCounts: activeState.positionCounts,
+        lastMove: activeState.lastMove,
+      }),
+      label: statusText,
+      status: isFinished ? 'finished' : 'playing',
+      moveHistory: activeState.history.slice(-40),
+      winnerText: isFinished ? statusText : '',
+    });
+  }, [onLiveState, activeState, statusText, isFinished]);
 
   const movePairs = useMemo(() => {
     const pairs: Array<{ num: number; w: string; b: string }> = [];

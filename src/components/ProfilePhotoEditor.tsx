@@ -5,10 +5,14 @@ import {
   loadImageElement,
   renderCroppedCompressedImage,
 } from '../lib/imageUtils';
-import { deleteProfilePhoto, uploadProfilePhoto } from '../lib/socialService';
+import {
+  removeCustomAvatarFromStorage,
+  saveLocalGuestAvatar,
+  uploadCustomAvatarToStorage,
+} from '../lib/avatarStorageService';
 
 interface ProfilePhotoEditorProps {
-  uid: string;
+  uid?: string | null;
   currentPhotoUrl: string | null;
   onUpdated: (nextUrl: string | null) => void;
 }
@@ -29,7 +33,7 @@ export const ProfilePhotoEditor: React.FC<ProfilePhotoEditorProps> = ({
   useEffect(() => {
     if (!loadedImg || !canvasRef.current) return;
     try {
-      const { dataUrl } = renderCroppedCompressedImage(loadedImg, crop, 220, 180_000);
+      const { dataUrl } = renderCroppedCompressedImage(loadedImg, crop, 220, 175_000);
       const previewImg = new Image();
       previewImg.onload = () => {
         const ctx = canvasRef.current?.getContext('2d');
@@ -70,10 +74,21 @@ export const ProfilePhotoEditor: React.FC<ProfilePhotoEditorProps> = ({
         240,
         175_000
       );
-      await uploadProfilePhoto(uid, dataUrl, mimeType, sizeBytes);
-      setLoadedImg(null);
-      onUpdated(dataUrl);
-      setStatus(`Foto profil tersimpan (${Math.round(sizeBytes / 1024)} KB terkompres otomatis).`);
+      if (uid) {
+        const meta = await uploadCustomAvatarToStorage(uid, dataUrl, mimeType, sizeBytes);
+        setLoadedImg(null);
+        onUpdated(meta.downloadUrl);
+        setStatus(
+          meta.storageMode === 'storage'
+            ? `Foto profil tersimpan di cloud (${Math.round(meta.sizeBytes / 1024)} KB).`
+            : `Foto profil tersimpan & tersinkron (${Math.round(sizeBytes / 1024)} KB terkompres otomatis).`
+        );
+      } else {
+        saveLocalGuestAvatar(dataUrl);
+        setLoadedImg(null);
+        onUpdated(dataUrl);
+        setStatus(`Avatar galeri tersimpan di perangkat ini (${Math.round(sizeBytes / 1024)} KB). Login Google agar sinkron ke semua perangkat.`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengunggah foto profil.');
     } finally {
@@ -86,7 +101,11 @@ export const ProfilePhotoEditor: React.FC<ProfilePhotoEditorProps> = ({
     setError(null);
     setStatus(null);
     try {
-      await deleteProfilePhoto(uid);
+      if (uid) {
+        await removeCustomAvatarFromStorage(uid);
+      } else {
+        saveLocalGuestAvatar(null);
+      }
       onUpdated(null);
       setStatus('Foto profil dihapus.');
     } catch {
@@ -101,17 +120,17 @@ export const ProfilePhotoEditor: React.FC<ProfilePhotoEditorProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-display font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-            <Camera className="w-4 h-4 text-[#2563EB]" /> Foto Profil Kustom
+            <Camera className="w-4 h-4 text-[#2563EB]" /> Upload Avatar dari Galeri
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            JPG/PNG/WebP maks. 5 MB. Crop persegi & kompres otomatis sebelum disimpan.
+            Pilih JPG/PNG/WebP maks. 5 MB. Crop persegi & kompres otomatis.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <input
             ref={inputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             className="hidden"
             onChange={handleSelectFile}
           />
@@ -121,7 +140,7 @@ export const ProfilePhotoEditor: React.FC<ProfilePhotoEditorProps> = ({
             onClick={() => inputRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold cursor-pointer hover:opacity-90 disabled:opacity-50"
           >
-            <Upload className="w-3.5 h-3.5" /> {currentPhotoUrl ? 'Ganti Foto' : 'Upload Foto'}
+            <Upload className="w-3.5 h-3.5" /> {currentPhotoUrl ? 'Ganti Foto' : 'Pilih dari Galeri'}
           </button>
           {currentPhotoUrl && !loadedImg && (
             <button

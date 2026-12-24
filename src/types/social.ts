@@ -1,4 +1,12 @@
-export type AdminRole = 'super_admin' | 'event_admin' | 'moderator' | 'user';
+export type AdminRole =
+  | 'super_admin'
+  | 'admin'
+  | 'event_admin'
+  | 'moderator'
+  | 'game_manager'
+  | 'content_manager'
+  | 'support'
+  | 'user';
 
 export type ProfilePrivacy = 'public' | 'friends' | 'private';
 export type MessagePrivacy = 'everyone' | 'friends' | 'nobody';

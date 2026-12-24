@@ -46,7 +46,11 @@ export type PageRoute =
   | 'tv'
   | 'playroom'
   | 'playroom_tv'
-  | 'playroom_controller';
+  | 'playroom_controller'
+  | 'inbox'
+  | 'profile_public'
+  | 'profile_settings'
+  | 'arcade_join';
 
 export type WorldContinent =
   | 'Asia'
@@ -225,6 +229,8 @@ export interface AnnouncementItem {
   body: string;
   type: 'info' | 'event' | 'warning';
   active: boolean;
+  mediaUrl?: string;
+  mediaType?: '' | 'image' | 'video';
   createdAt?: unknown;
 }
 

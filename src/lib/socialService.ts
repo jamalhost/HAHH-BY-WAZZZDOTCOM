@@ -34,12 +34,37 @@ export async function getUserAdminRole(
   }
   try {
     const snap = await getDoc(doc(db, 'admins', uid));
-    if (!snap.exists()) return 'user';
-    const role = (snap.data()?.role as AdminRole) || 'super_admin';
-    if (role === 'super_admin' || role === 'event_admin' || role === 'moderator') {
-      return role;
+    if (snap.exists()) {
+      const role = (snap.data()?.role as AdminRole) || 'super_admin';
+      if (
+        role === 'super_admin' ||
+        role === 'admin' ||
+        role === 'event_admin' ||
+        role === 'moderator' ||
+        role === 'game_manager' ||
+        role === 'content_manager' ||
+        role === 'support'
+      ) {
+        return role;
+      }
+      return 'super_admin';
     }
-    return 'super_admin';
+    const ecoSnap = await getDoc(doc(db, 'admin_roles', uid));
+    if (ecoSnap.exists()) {
+      const role = ecoSnap.data()?.role as AdminRole;
+      if (
+        role === 'super_admin' ||
+        role === 'admin' ||
+        role === 'event_admin' ||
+        role === 'moderator' ||
+        role === 'game_manager' ||
+        role === 'content_manager' ||
+        role === 'support'
+      ) {
+        return role;
+      }
+    }
+    return 'user';
   } catch {
     return 'user';
   }
@@ -230,6 +255,11 @@ export async function fetchProfilePhoto(uid: string, skipCache = false): Promise
   } catch {
     return null;
   }
+}
+
+export function invalidatePhotoCache(uid: string): void {
+  if (!uid) return;
+  photoCache.delete(uid);
 }
 
 export async function fetchBlockedUsers(myUid: string): Promise<BlockedUserDoc[]> {

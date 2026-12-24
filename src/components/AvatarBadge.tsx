@@ -27,7 +27,11 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
 }) => {
   const avatar = AVATAR_OPTIONS.find((a) => a.id === avatarId) || AVATAR_OPTIONS[0];
   const safePhoto =
-    photoUrl && /^data:image\/(webp|jpeg|png);base64,/i.test(photoUrl) ? photoUrl : null;
+    photoUrl &&
+    (/^https:\/\/[^\s"'<>]+$/i.test(photoUrl) ||
+      /^data:image\/(webp|jpeg|png);base64,/i.test(photoUrl))
+      ? photoUrl
+      : null;
 
   return (
     <div className={`relative inline-flex shrink-0 ${className}`}>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 import { ArrowDown, ArrowLeft, ArrowRight, RotateCcw, RotateCw } from 'lucide-react';
 
 const ROWS = 18;
@@ -38,7 +39,8 @@ function collides(grid: string[][], piece: Piece, dr = 0, dc = 0, cells = piece.
 
 export const BlocksGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [grid, setGrid] = useState<string[][]>(() =>
     Array.from({ length: ROWS }, () => Array(COLS).fill(''))
   );
@@ -48,6 +50,7 @@ export const BlocksGame: React.FC<{
   const [running, setRunning] = useState(true);
   const [gameOver, setGameOver] = useState(false);
   const startedRef = useRef(Date.now());
+  const reportedRef = useRef(false);
   const level = 1 + Math.floor(lines / 5);
 
   const lockAndSpawn = useCallback(
@@ -70,11 +73,14 @@ export const BlocksGame: React.FC<{
       if (collides(remaining, nextP)) {
         setGameOver(true);
         setRunning(false);
-        onFinishLocal?.({
-          result: score >= 300 ? 'win' : 'loss',
-          score: score + cleared * 100 * level,
-          durationSec: Math.max(1, Math.round((Date.now() - startedRef.current) / 1000)),
-        });
+        if (!reportedRef.current) {
+          reportedRef.current = true;
+          onFinishLocal?.({
+            result: score + cleared * 100 * level >= 300 ? 'win' : 'loss',
+            score: score + cleared * 100 * level,
+            durationSec: Math.max(1, Math.round((Date.now() - startedRef.current) / 1000)),
+          });
+        }
       } else {
         setPiece(nextP);
       }
@@ -96,11 +102,43 @@ export const BlocksGame: React.FC<{
 
   const rotate = useCallback(() => {
     if (!running || gameOver) return;
-    const rotated = piece.cells.map(([r, c]) => [c, 2 - r]);
+    const raw = piece.cells.map(([r, c]) => [c, -r]);
+    const minR = Math.min(...raw.map(([r]) => r));
+    const minC = Math.min(...raw.map(([, c]) => c));
+    const rotated = raw.map(([r, c]) => [r - minR, c - minC]);
     if (!collides(grid, piece, 0, 0, rotated)) {
       setPiece((p) => ({ ...p, cells: rotated }));
     }
   }, [grid, piece, running, gameOver]);
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const label = gameOver
+      ? `Game Over · Skor ${score} · Baris ${lines}`
+      : `Skor ${score} · Baris ${lines} · Lv ${level}`;
+    // Compact flat grid for low Firestore snapshot size
+    const flat = grid.flat();
+    const activeCoords = piece.cells.map(([pr, pc]) => ({
+      r: piece.r + pr,
+      c: piece.c + pc,
+    }));
+    onLiveState({
+      stateJson: JSON.stringify({
+        rows: ROWS,
+        cols: COLS,
+        grid: flat,
+        piece: { color: piece.color, cells: activeCoords },
+        score,
+        lines,
+        level,
+        gameOver,
+      }),
+      label,
+      score,
+      status: gameOver ? 'finished' : 'playing',
+      winnerText: gameOver ? label : '',
+    });
+  }, [onLiveState, grid, piece, score, lines, level, gameOver]);
 
   useEffect(() => {
     if (!running || gameOver) return;
@@ -111,6 +149,10 @@ export const BlocksGame: React.FC<{
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+        return;
+      }
       if (e.key === 'ArrowLeft') { e.preventDefault(); move(0, -1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); move(0, 1); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); move(1, 0); }
@@ -128,6 +170,7 @@ export const BlocksGame: React.FC<{
     setGameOver(false);
     setRunning(true);
     startedRef.current = Date.now();
+    reportedRef.current = false;
   };
 
   const activeCells = new Set(piece.cells.map(([pr, pc]) => `${piece.r + pr},${piece.c + pc}`));

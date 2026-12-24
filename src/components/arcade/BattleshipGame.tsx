@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   BS_SIZE,
@@ -7,10 +7,12 @@ import {
   generateRandomFleet,
   ShipPlacement,
 } from '../../arcade/engines/boardEngines';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 
 export const BattleshipGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [myFleet, setMyFleet] = useState<ShipPlacement[]>(() => generateRandomFleet());
   const [aiFleet, setAiFleet] = useState<ShipPlacement[]>(() => generateRandomFleet());
   const [myShots, setMyShots] = useState<number[]>([]);
@@ -20,6 +22,34 @@ export const BattleshipGame: React.FC<{
 
   const myShipCells = useMemo(() => new Set(myFleet.flatMap((s) => s.cells)), [myFleet]);
   const aiShipCells = useMemo(() => new Set(aiFleet.flatMap((s) => s.cells)), [aiFleet]);
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const myHits = myShots.filter((s) => aiShipCells.has(s));
+    const aiHits = aiShots.filter((s) => myShipCells.has(s));
+    const label =
+      winner === 'me'
+        ? 'Semua kapal lawan tenggelam! Pemain Menang!'
+        : winner === 'ai'
+          ? 'Armada pemain tenggelam! AI Menang!'
+          : `Tembakan: ${myShots.length} · Hit Pemain: ${myHits.length} · Hit AI: ${aiHits.length}`;
+    onLiveState({
+      stateJson: JSON.stringify({
+        size: BS_SIZE,
+        myShots,
+        myHits,
+        aiShots,
+        aiHits,
+        totalAiCells: aiShipCells.size,
+        totalMyCells: myShipCells.size,
+        winner,
+      }),
+      label,
+      score: myHits.length * 25,
+      status: winner ? 'finished' : 'playing',
+      winnerText: winner ? label : '',
+    });
+  }, [onLiveState, myShots, aiShots, aiShipCells, myShipCells, winner]);
 
   const reset = () => {
     setMyFleet(generateRandomFleet());

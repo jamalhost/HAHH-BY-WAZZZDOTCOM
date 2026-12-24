@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 import { Lightbulb, Pencil, RotateCcw } from 'lucide-react';
 import {
   generateSudoku,
@@ -8,11 +9,13 @@ import {
 
 export const SudokuGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [difficulty, setDifficulty] = useState<SudokuDifficulty>('easy');
-  const [initial, setInitial] = useState<number[]>(() => generateSudoku('easy').puzzle);
-  const [grid, setGrid] = useState<number[]>([]);
-  const [solution, setSolution] = useState<number[]>([]);
+  const [seedPuzzle] = useState(() => generateSudoku('easy'));
+  const [initial, setInitial] = useState<number[]>(() => seedPuzzle.puzzle);
+  const [grid, setGrid] = useState<number[]>(() => seedPuzzle.puzzle.slice());
+  const [solution, setSolution] = useState<number[]>(() => seedPuzzle.solution);
   const [notes, setNotes] = useState<Record<number, number[]>>({});
   const [noteMode, setNoteMode] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
@@ -36,8 +39,25 @@ export const SudokuGame: React.FC<{
   };
 
   useEffect(() => {
-    startNew('easy');
-  }, []);
+    if (!onLiveState) return;
+    const filled = grid.filter((v) => v !== 0).length;
+    onLiveState({
+      stateJson: JSON.stringify({
+        initial,
+        grid,
+        difficulty,
+        selected,
+        wrongIndices: grid
+          .map((v, i) => (initial[i] === 0 && v !== 0 && solution[i] !== v ? i : -1))
+          .filter((i) => i >= 0),
+      }),
+      label: won
+        ? `Sudoku (${difficulty}) Selesai!`
+        : `Sudoku (${difficulty}) · ${filled}/81 terisi`,
+      status: won ? 'finished' : 'playing',
+      winnerText: won ? `Sudoku (${difficulty}) Selesai!` : '',
+    });
+  }, [onLiveState, initial, grid, solution, difficulty, selected, won]);
 
   useEffect(() => {
     if (won) return;
@@ -89,6 +109,15 @@ export const SudokuGame: React.FC<{
       setGrid(next);
       if (isSudokuCompleteAndValid(next)) {
         setWon(true);
+        if (!reportedRef.current) {
+          reportedRef.current = true;
+          const mult = difficulty === 'expert' ? 2.5 : difficulty === 'hard' ? 2 : difficulty === 'medium' ? 1.5 : 1;
+          onFinishLocal?.({
+            result: 'win',
+            score: Math.round(250 * mult),
+            durationSec: Math.max(1, elapsed),
+          });
+        }
       }
     }
   };

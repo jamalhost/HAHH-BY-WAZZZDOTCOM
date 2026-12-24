@@ -24,6 +24,7 @@ import {
   Trophy,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import {
   AdminLogEntry,
@@ -45,7 +46,8 @@ import { AdminArcadePanel } from '../components/AdminArcadePanel';
 import { AdminLeaderboardPanel } from '../components/AdminLeaderboardPanel';
 import { AdminPlayroomPanel } from '../playroom/components/AdminPlayroomPanel';
 import { AdminControlCenterPanel } from '../components/AdminControlCenterPanel';
-import { Gamepad2, MessageSquare, Mic, Flame, Tv } from 'lucide-react';
+import { AdminEcosystemPanel } from '../components/AdminEcosystemPanel';
+import { Gamepad2, Layers, MessageSquare, Mic, Flame, Tv } from 'lucide-react';
 import { WORLD_CONTINENTS } from '../data/worldCountries';
 import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
 import type { FullWebsiteStats } from '../game/adminStats';
@@ -79,6 +81,8 @@ import {
   upsertQuestionAdmin,
 } from '../lib/firestoreService';
 import { FlagIcon } from '../components/FlagIcon';
+import { uploadAnnouncementMedia } from '../lib/announcementMediaService';
+import { sanitizeAnnouncementMediaUrl } from '../game/announcementMedia';
 
 interface AdminDashboardPageProps {
   user: FirebaseUser | null;
@@ -112,6 +116,7 @@ type AdminTab =
   | 'arcade'
   | 'playroom'
   | 'controls'
+  | 'ecosystem'
   | SocialAdminTab;
 
 const EMPTY_FORM: Question = {
@@ -205,9 +210,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [confirmDeleteScoreId, setConfirmDeleteScoreId] = useState<string | null>(null);
 
   // Announcements state
+  const [annEditingId, setAnnEditingId] = useState<string | null>(null);
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
   const [annType, setAnnType] = useState<'info' | 'event' | 'warning'>('info');
+  const [annActive, setAnnActive] = useState(true);
+  const [annMediaUrl, setAnnMediaUrl] = useState('');
+  const [annMediaType, setAnnMediaType] = useState<'' | 'image' | 'video'>('');
+  const [annMediaBusy, setAnnMediaBusy] = useState(false);
+  const [annMediaError, setAnnMediaError] = useState('');
+  const annFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Backup restore
   const [restoreText, setRestoreText] = useState('');
@@ -500,24 +512,74 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
+  const resetAnnouncementForm = () => {
+    setAnnEditingId(null);
+    setAnnTitle('');
+    setAnnBody('');
+    setAnnType('info');
+    setAnnActive(true);
+    setAnnMediaUrl('');
+    setAnnMediaType('');
+    setAnnMediaError('');
+  };
+
+  const handleSelectAnnouncementMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAnnMediaError('');
+    setAnnMediaBusy(true);
+    try {
+      const uploaded = await uploadAnnouncementMedia(file);
+      setAnnMediaUrl(uploaded.url);
+      setAnnMediaType(uploaded.mediaType);
+      setNotice(
+        uploaded.mediaType === 'video'
+          ? 'Video pengumuman siap diterbitkan.'
+          : uploaded.storageMode === 'storage'
+            ? 'Gambar pengumuman berhasil diunggah ke cloud.'
+            : `Gambar pengumuman siap diterbitkan (${Math.round(uploaded.sizeBytes / 1024)} KB terkompres otomatis).`
+      );
+    } catch (err) {
+      setAnnMediaError(err instanceof Error ? err.message : 'Gagal memproses file media.');
+    } finally {
+      setAnnMediaBusy(false);
+    }
+  };
+
   const handleSaveAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!annTitle.trim() || !annBody.trim()) return;
+    const mediaCheck = sanitizeAnnouncementMediaUrl(annMediaUrl, annMediaType);
+    if (!mediaCheck.valid) {
+      setAnnMediaError(mediaCheck.error || 'URL media tidak valid.');
+      return;
+    }
+    setAnnMediaError('');
     try {
       await saveAnnouncementAdmin({
+        id: annEditingId || undefined,
         title: annTitle,
         body: annBody,
         type: annType,
-        active: true,
+        active: annActive,
+        mediaUrl: mediaCheck.url,
+        mediaType: mediaCheck.mediaType,
       });
-      await appendAdminLog('Terbitkan pengumuman', annTitle);
-      setAnnTitle('');
-      setAnnBody('');
-      setNotice('Pengumuman baru berhasil dipublikasikan.');
+      await appendAdminLog(
+        annEditingId ? 'Edit pengumuman' : 'Terbitkan pengumuman',
+        annEditingId || annTitle
+      );
+      resetAnnouncementForm();
+      setNotice(
+        annEditingId
+          ? 'Pengumuman berhasil diperbarui.'
+          : 'Pengumuman baru berhasil dipublikasikan.'
+      );
       loadTabData('announcements');
       onRefreshRemoteData();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Gagal menerbitkan pengumuman.');
+      setNotice(err instanceof Error ? err.message : 'Gagal menyimpan pengumuman.');
     }
   };
 
@@ -571,6 +633,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   }> = [
     { id: 'overview', label: 'Ringkasan', Icon: BarChart3 },
     { id: 'controls', label: 'Kontrol & Moderasi', Icon: Lock },
+    { id: 'ecosystem', label: 'Inbox, CMS & Roles', Icon: Layers },
     { id: 'playroom', label: 'Playroom', Icon: Tv },
     { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'events', label: 'Admin Abuse', Icon: Flame },
@@ -1203,48 +1266,292 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       {/* ANNOUNCEMENTS TAB */}
       {!loading && tab === 'announcements' && (
         <div className="space-y-5">
-          <form onSubmit={handleSaveAnnouncement} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3 max-w-xl">
-            <h2 className="font-display font-extrabold text-lg">Buat Pengumuman</h2>
-            <input type="text" required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Judul pengumuman" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
-            <textarea rows={2} required value={annBody} onChange={(e) => setAnnBody(e.target.value)} placeholder="Isi pesan singkat..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm" />
-            <div className="flex items-center gap-3">
-              <select value={annType} onChange={(e) => setAnnType(e.target.value as typeof annType)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+          <form onSubmit={handleSaveAnnouncement} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3.5 max-w-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-extrabold text-lg">
+                {annEditingId ? 'Edit Pengumuman' : 'Buat Pengumuman'}
+              </h2>
+              {annEditingId && (
+                <button
+                  type="button"
+                  onClick={resetAnnouncementForm}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-bold cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" /> Batal Edit
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              required
+              maxLength={120}
+              value={annTitle}
+              onChange={(e) => setAnnTitle(e.target.value)}
+              placeholder="Judul pengumuman"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm"
+            />
+            <textarea
+              rows={3}
+              required
+              maxLength={400}
+              value={annBody}
+              onChange={(e) => setAnnBody(e.target.value)}
+              placeholder="Isi pesan pengumuman..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm"
+            />
+
+            {/* Media upload section */}
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    Media Pengumuman (Opsional)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Upload gambar JPG/PNG/WebP (maks. 5 MB, kompres otomatis) atau video MP4/WebM (maks. 25 MB bila Storage aktif) atau tempel URL HTTPS.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={annFileInputRef}
+                    type="file"
+                    accept="image/*,video/mp4,video/webm"
+                    className="hidden"
+                    onChange={handleSelectAnnouncementMedia}
+                  />
+                  <button
+                    type="button"
+                    disabled={annMediaBusy}
+                    onClick={() => annFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-3 py-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {annMediaBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    Upload Media
+                  </button>
+                  {annMediaUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnnMediaUrl('');
+                        setAnnMediaType('');
+                        setAnnMediaError('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900 text-xs font-bold px-2.5 py-2 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={annMediaUrl.startsWith('data:') ? '' : annMediaUrl}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setAnnMediaUrl(val);
+                    setAnnMediaError('');
+                    if (/\.(mp4|webm|mov)(\?|#|$)/i.test(val)) {
+                      setAnnMediaType('video');
+                    } else if (val.trim()) {
+                      setAnnMediaType('image');
+                    } else {
+                      setAnnMediaType('');
+                    }
+                  }}
+                  placeholder={
+                    annMediaUrl.startsWith('data:')
+                      ? 'Gambar dari galeri sudah siap (dikompres otomatis).'
+                      : 'Atau tempel URL media HTTPS (gambar atau .mp4/.webm)'
+                  }
+                  className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                />
+                <select
+                  value={annMediaType}
+                  onChange={(e) => setAnnMediaType(e.target.value as '' | 'image' | 'video')}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  <option value="">Tipe Otomatis</option>
+                  <option value="image">Gambar</option>
+                  <option value="video">Video</option>
+                </select>
+              </div>
+
+              {annMediaError && (
+                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  {annMediaError}
+                </p>
+              )}
+
+              {(() => {
+                const preview = sanitizeAnnouncementMediaUrl(annMediaUrl, annMediaType);
+                if (!preview.valid || !preview.url) return null;
+                if (preview.mediaType === 'video') {
+                  return (
+                    <video
+                      src={preview.url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-60 rounded-xl bg-black border border-slate-200 dark:border-slate-700"
+                    />
+                  );
+                }
+                return (
+                  <img
+                    src={preview.url}
+                    alt="Preview media pengumuman"
+                    className="w-full max-h-60 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+                  />
+                );
+              })()}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                value={annType}
+                onChange={(e) => setAnnType(e.target.value as typeof annType)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
+              >
                 <option value="info">Info</option>
                 <option value="event">Event</option>
                 <option value="warning">Peringatan</option>
               </select>
-              <button type="submit" className="rounded-xl bg-[#2563EB] text-white font-bold text-sm px-5 py-2 cursor-pointer">Terbitkan</button>
+              <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={annActive}
+                  onChange={(e) => setAnnActive(e.target.checked)}
+                  className="w-4 h-4 accent-[#2563EB]"
+                />
+                Tampilkan Aktif
+              </label>
+              <button
+                type="submit"
+                disabled={annMediaBusy}
+                className="rounded-xl bg-[#2563EB] text-white font-bold text-sm px-5 py-2 cursor-pointer disabled:opacity-50"
+              >
+                {annEditingId ? 'Simpan Perubahan' : 'Terbitkan'}
+              </button>
             </div>
           </form>
 
-          <div className="space-y-2.5">
-            {announcements.map((a) => (
-              <div key={a.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500">{a.type} · {a.active ? 'Aktif' : 'Nonaktif'}</p>
-                  <p className="font-bold text-sm">{a.title}</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{a.body}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await deleteAnnouncementAdmin(a.id);
-                      await appendAdminLog('Hapus pengumuman', a.id);
-                      setNotice('Pengumuman dihapus.');
-                      loadTabData('announcements');
-                      onRefreshRemoteData();
-                    } catch (err) {
-                      setNotice(err instanceof Error ? err.message : 'Gagal menghapus pengumuman.');
-                    }
-                  }}
-                  aria-label="Hapus pengumuman"
-                  className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+          <div className="space-y-3">
+            {announcements.length === 0 ? (
+              <p className="text-sm text-slate-500">Belum ada pengumuman.</p>
+            ) : (
+              announcements.map((a) => {
+                const media = sanitizeAnnouncementMediaUrl(a.mediaUrl, a.mediaType);
+                return (
+                  <div
+                    key={a.id}
+                    className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                  >
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-500">
+                          {a.type.toUpperCase()} · {a.active ? 'Aktif' : 'Nonaktif'}
+                          {media.valid && media.url
+                            ? ` · Media: ${media.mediaType === 'video' ? 'Video' : 'Gambar'}`
+                            : ''}
+                        </p>
+                        <p className="font-bold text-sm">{a.title}</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 whitespace-pre-line">
+                          {a.body}
+                        </p>
+                      </div>
+                      {media.valid && media.url && media.mediaType === 'image' && (
+                        <img
+                          src={media.url}
+                          alt={a.title}
+                          className="w-full max-w-xs max-h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+                        />
+                      )}
+                      {media.valid && media.url && media.mediaType === 'video' && (
+                        <video
+                          src={media.url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full max-w-xs max-h-40 rounded-xl bg-black border border-slate-200 dark:border-slate-700"
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnnEditingId(a.id);
+                          setAnnTitle(a.title);
+                          setAnnBody(a.body);
+                          setAnnType(a.type);
+                          setAnnActive(a.active);
+                          setAnnMediaUrl(a.mediaUrl || '');
+                          setAnnMediaType(a.mediaType || '');
+                          setAnnMediaError('');
+                        }}
+                        aria-label="Edit pengumuman"
+                        className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await saveAnnouncementAdmin({
+                              id: a.id,
+                              title: a.title,
+                              body: a.body,
+                              type: a.type,
+                              active: !a.active,
+                              mediaUrl: a.mediaUrl || '',
+                              mediaType: a.mediaType || '',
+                            });
+                            await appendAdminLog(
+                              a.active ? 'Nonaktifkan pengumuman' : 'Aktifkan pengumuman',
+                              a.id
+                            );
+                            loadTabData('announcements');
+                            onRefreshRemoteData();
+                          } catch (err) {
+                            setNotice(
+                              err instanceof Error ? err.message : 'Gagal mengubah status pengumuman.'
+                            );
+                          }
+                        }}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer"
+                      >
+                        {a.active ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await deleteAnnouncementAdmin(a.id);
+                            await appendAdminLog('Hapus pengumuman', a.id);
+                            setNotice('Pengumuman dihapus.');
+                            loadTabData('announcements');
+                            onRefreshRemoteData();
+                          } catch (err) {
+                            setNotice(err instanceof Error ? err.message : 'Gagal menghapus pengumuman.');
+                          }
+                        }}
+                        aria-label="Hapus pengumuman"
+                        className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}
@@ -1315,6 +1622,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         <AdminControlCenterPanel
           currentAdminUid={user.uid}
           currentAdminName={displayName}
+          isSuperAdmin={adminRole === 'super_admin'}
+          onNotice={setNotice}
+        />
+      )}
+      {tab === 'ecosystem' && (
+        <AdminEcosystemPanel
+          currentAdminRole={adminRole}
           isSuperAdmin={adminRole === 'super_admin'}
           onNotice={setNotice}
         />

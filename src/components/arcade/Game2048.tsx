@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw, Undo2 } from 'lucide-react';
 import {
   createInitial2048,
@@ -22,13 +23,30 @@ const TILE_COLOR: Record<number, string> = {
   2048: 'bg-[#111827] text-[#FACC15]',
 };
 
+function readBest2048(): number {
+  try {
+    return Number(window.localStorage.getItem('hah_2048_best') || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest2048(val: number): void {
+  try {
+    window.localStorage.setItem('hah_2048_best', String(val));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const Game2048: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [board, setBoard] = useState<number[]>(() => createInitial2048());
   const [prevState, setPrevState] = useState<{ board: number[]; score: number } | null>(null);
   const [score, setScore] = useState(0);
-  const [best, setBest] = useState(() => Number(window.localStorage.getItem('hah_2048_best') || 0));
+  const [best, setBest] = useState<number>(() => readBest2048());
   const [gameOver, setGameOver] = useState(false);
 
   const doMove = useCallback(
@@ -42,7 +60,7 @@ export const Game2048: React.FC<{
       setScore(nextScore);
       if (nextScore > best) {
         setBest(nextScore);
-        window.localStorage.setItem('hah_2048_best', String(nextScore));
+        saveBest2048(nextScore);
       }
       if (isGameOver2048(res.board)) {
         setGameOver(true);
@@ -53,11 +71,31 @@ export const Game2048: React.FC<{
   );
 
   useEffect(() => {
+    if (!onLiveState) return;
+    const maxTile = Math.max(0, ...board);
+    const label = gameOver
+      ? `Game Over · Skor ${score} (Max ${maxTile})`
+      : `Skor ${score} · Best ${best} · Max ${maxTile}`;
+    onLiveState({
+      stateJson: JSON.stringify({ board, score, best, gameOver }),
+      label,
+      score,
+      status: gameOver ? 'finished' : 'playing',
+      winnerText: gameOver ? label : '',
+    });
+  }, [onLiveState, board, score, best, gameOver]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowUp' || e.key === 'w') { e.preventDefault(); doMove('up'); }
-      else if (e.key === 'ArrowDown' || e.key === 's') { e.preventDefault(); doMove('down'); }
-      else if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); doMove('left'); }
-      else if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); doMove('right'); }
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (e.key === 'ArrowUp' || k === 'w') { e.preventDefault(); doMove('up'); }
+      else if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); doMove('down'); }
+      else if (e.key === 'ArrowLeft' || k === 'a') { e.preventDefault(); doMove('left'); }
+      else if (e.key === 'ArrowRight' || k === 'd') { e.preventDefault(); doMove('right'); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

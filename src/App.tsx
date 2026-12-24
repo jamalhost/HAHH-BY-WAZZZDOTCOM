@@ -121,6 +121,13 @@ import { ArcadeTvPage } from './pages/ArcadeTvPage';
 import { PlayroomDashboardPage } from './playroom/pages/PlayroomDashboardPage';
 import { PlayroomTvPage } from './playroom/pages/PlayroomTvPage';
 import { PlayroomControllerPage } from './playroom/pages/PlayroomControllerPage';
+import { InboxPage } from './pages/InboxPage';
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
+import { PublicProfilePage } from './pages/PublicProfilePage';
+import { ArcadeJoinPage } from './pages/ArcadeJoinPage';
+import { sendGameInviteInbox, subscribeMyInboxItems } from './lib/inboxService';
+import { subscribeMyConversations } from './lib/chatService';
+import { countUnreadInbox, type InboxItemDoc } from './game/ecosystemLogic';
 import type { PlayroomConnectionMode, PlayroomGameId } from './playroom/types/playroom';
 
 interface ActiveSession {
@@ -182,6 +189,14 @@ export default function App() {
   const [myBan, setMyBan] = useState<BannedUserDoc | null>(null);
   const [myMuted, setMyMuted] = useState(false);
   const handledKickTsRef = useRef<number>(Date.now());
+
+  // Unified ecosystem state (Inbox, Public Profile, QR Join)
+  const [inboxItems, setInboxItems] = useState<InboxItemDoc[]>([]);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [publicProfileTarget, setPublicProfileTarget] = useState('');
+  const [joinRoomCode, setJoinRoomCode] = useState('');
+  const [joinMatchCode, setJoinMatchCode] = useState('');
+  const [joinQrToken, setJoinQrToken] = useState('');
 
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [lastSummary, setLastSummary] = useState<GameSessionSummary | null>(null);
@@ -266,6 +281,8 @@ export default function App() {
     let unsubCalls: (() => void) | null = null;
     let unsubBan: (() => void) | null = null;
     let unsubKick: (() => void) | null = null;
+    let unsubInbox: (() => void) | null = null;
+    let unsubConvs: (() => void) | null = null;
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (unsubCalls) {
@@ -279,6 +296,14 @@ export default function App() {
       if (unsubKick) {
         unsubKick();
         unsubKick = null;
+      }
+      if (unsubInbox) {
+        unsubInbox();
+        unsubInbox = null;
+      }
+      if (unsubConvs) {
+        unsubConvs();
+        unsubConvs = null;
       }
       if (nextUser) {
         const role = await getUserAdminRole(nextUser.uid, nextUser.email, nextUser.emailVerified);
@@ -328,6 +353,11 @@ export default function App() {
           .catch(() => {});
 
         unsubCalls = subscribeIncomingVoiceCalls(nextUser.uid, setIncomingCall);
+        unsubInbox = subscribeMyInboxItems(nextUser.uid, setInboxItems);
+        unsubConvs = subscribeMyConversations(nextUser.uid, (convs) => {
+          const total = convs.reduce((sum, c) => sum + (c.unreadBy?.[nextUser.uid] || 0), 0);
+          setChatUnreadCount(total);
+        });
       } else {
         setAdminRole('user');
         setIsAdmin(false);
@@ -337,6 +367,8 @@ export default function App() {
         setFriendUids([]);
         setMyBan(null);
         setMyMuted(false);
+        setInboxItems([]);
+        setChatUnreadCount(0);
       }
       setAuthReady(true);
     });
@@ -356,6 +388,8 @@ export default function App() {
       if (unsubCalls) unsubCalls();
       if (unsubBan) unsubBan();
       if (unsubKick) unsubKick();
+      if (unsubInbox) unsubInbox();
+      if (unsubConvs) unsubConvs();
       unsub();
     };
   }, [loadRemotePublicData]);
@@ -562,6 +596,43 @@ export default function App() {
       setRoute('tv');
       return true;
     }
+    if (/^\/inbox\/?$/i.test(path)) {
+      setRoute('inbox');
+      return true;
+    }
+    if (/^\/admin\/?$/i.test(path)) {
+      setRoute('admin');
+      return true;
+    }
+    if (/^\/settings\/profile\/?$/i.test(path)) {
+      setRoute('profile_settings');
+      return true;
+    }
+    const pubProfileMatch = path.match(/^\/profile\/([^/]{2,48})\/?$/i);
+    if (pubProfileMatch) {
+      setPublicProfileTarget(decodeURIComponent(pubProfileMatch[1]));
+      setRoute('profile_public');
+      return true;
+    }
+    if (/^\/arcade\/join\/?$/i.test(path)) {
+      setJoinRoomCode((params.get('room') || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12));
+      setJoinMatchCode((params.get('match') || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16));
+      setJoinQrToken((params.get('t') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64));
+      setRoute('arcade_join');
+      return true;
+    }
+    if (/^\/arcade\/tv\/?$/i.test(path)) {
+      setTvBroadcastId('');
+      setRoute('tv');
+      return true;
+    }
+    const arcRoomMatch = path.match(/^\/arcade\/(?:room|controller)\/([A-Za-z0-9]{4,10})$/i);
+    if (arcRoomMatch) {
+      setPlayroomRoomCode(arcRoomMatch[1].toUpperCase());
+      setPlayroomSpectate(params.get('spectate') === '1');
+      setRoute('playroom_controller');
+      return true;
+    }
     if (/^\/arcade\/?$/i.test(path)) {
       setRoute('arcade');
       return true;
@@ -652,7 +723,12 @@ export default function App() {
           route === 'tv' ||
           route === 'playroom' ||
           route === 'playroom_tv' ||
-          route === 'playroom_controller')
+          route === 'playroom_controller' ||
+          route === 'inbox' ||
+          route === 'profile_public' ||
+          route === 'profile_settings' ||
+          route === 'arcade_join' ||
+          route === 'admin')
       ) {
         setRoute('home');
       }
@@ -1055,6 +1131,14 @@ export default function App() {
     playClickSound(settings.soundEnabled);
     if (nextRoute === 'arcade' && window.location.pathname !== '/arcade') {
       window.history.pushState({}, '', '/arcade');
+    } else if (nextRoute === 'admin' && window.location.pathname !== '/admin') {
+      window.history.pushState({}, '', '/admin');
+    } else if (nextRoute === 'inbox' && window.location.pathname !== '/inbox') {
+      window.history.pushState({}, '', '/inbox');
+    } else if (nextRoute === 'profile_settings' && window.location.pathname !== '/settings/profile') {
+      window.history.pushState({}, '', '/settings/profile');
+    } else if (nextRoute === 'arcade_join' && window.location.pathname !== '/arcade/join') {
+      window.history.pushState({}, '', '/arcade/join');
     } else if (nextRoute === 'playroom' && window.location.pathname !== '/playroom') {
       window.history.pushState({}, '', '/playroom');
     } else if (nextRoute === 'tv') {
@@ -1064,6 +1148,11 @@ export default function App() {
       (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch')) ||
       (route === 'family' && nextRoute !== 'family' && window.location.pathname.startsWith('/family')) ||
       (route === 'arcade' && nextRoute !== 'arcade' && window.location.pathname.startsWith('/arcade')) ||
+      (route === 'admin' && nextRoute !== 'admin' && window.location.pathname.startsWith('/admin')) ||
+      (route === 'arcade_join' && nextRoute !== 'arcade_join' && window.location.pathname.startsWith('/arcade')) ||
+      (route === 'inbox' && nextRoute !== 'inbox' && window.location.pathname.startsWith('/inbox')) ||
+      (route === 'profile_settings' && nextRoute !== 'profile_settings' && window.location.pathname.startsWith('/settings/profile')) ||
+      (route === 'profile_public' && nextRoute !== 'profile_public' && window.location.pathname.startsWith('/profile/')) ||
       (route === 'playroom' && nextRoute !== 'playroom' && window.location.pathname.startsWith('/playroom')) ||
       (route === 'playroom_tv' && window.location.pathname.startsWith('/playroom')) ||
       (route === 'playroom_controller' && window.location.pathname.startsWith('/playroom')) ||
@@ -1215,6 +1304,7 @@ export default function App() {
             soundEnabled: !prev.soundEnabled,
           }))
         }
+        unreadInboxCount={user ? countUnreadInbox(inboxItems, user.uid, chatUnreadCount) : 0}
       >
         {remoteSettings?.maintenanceMode && route !== 'admin' && (
           <div className="mb-6 rounded-2xl bg-amber-100 dark:bg-amber-950/60 border-2 border-amber-500 p-4 text-sm font-semibold text-amber-900 dark:text-amber-200">
@@ -1398,7 +1488,151 @@ export default function App() {
             onSignIn={handleSignIn}
             onOpenTv={(id) => openTv(id || '')}
             onOpenTournaments={() => handleNavigate('tournaments')}
-            onOpenPlayroom={() => handleNavigate('playroom')}
+            onOpenPlayroom={(gId) =>
+              openPlayroomTv('', (gId as PlayroomGameId) || 'snake', 'online')
+            }
+            onOpenFamily={() => openFamily('')}
+            onOpenJoinPage={(code) => {
+              const clean = (code || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12);
+              setJoinRoomCode(clean);
+              setJoinMatchCode('');
+              setJoinQrToken('');
+              setRoute('arcade_join');
+              window.history.pushState({}, '', clean ? `/arcade/join?room=${clean}` : '/arcade/join');
+              window.scrollTo({ top: 0, behavior: 'auto' });
+            }}
+            onOpenDailyQuiz={() => startGame('daily', 'semua', 'semua')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'arcade_join' && (
+          <ArcadeJoinPage
+            roomCode={joinRoomCode}
+            matchCode={joinMatchCode}
+            qrToken={joinQrToken}
+            onJoinPlayroom={(code) => openPlayroomController(code, false)}
+            onJoinArcadeMatch={(code) => {
+              setInviteRoomCode(code);
+              setMultiplayerMode('duel');
+              handleNavigate('multiplayer');
+            }}
+            onBack={() => handleNavigate('arcade')}
+          />
+        )}
+
+        {route === 'inbox' && (
+          <InboxPage
+            user={user}
+            progress={progress}
+            items={inboxItems}
+            onSignIn={handleSignIn}
+            onOpenMessages={() => handleNavigate('messages')}
+            onJoinInvite={(targetCode, targetRoute) => {
+              if (targetRoute?.startsWith('/playroom/controller/')) {
+                const code = targetRoute.split('/').pop() || targetCode || '';
+                openPlayroomController(code, false);
+                return;
+              }
+              if (targetRoute === '/tournaments') {
+                handleNavigate('tournaments');
+                return;
+              }
+              if (targetCode) {
+                setInviteRoomCode(targetCode);
+                setMultiplayerMode('duel');
+                handleNavigate('multiplayer');
+                return;
+              }
+              handleNavigate('arcade');
+            }}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'profile_settings' && (
+          <ProfileSettingsPage
+            user={user}
+            progress={progress}
+            extendedProfile={extendedProfile}
+            onUpdatedProfile={setExtendedProfile}
+            onUpdateBasicProfile={handleUpdateProfile}
+            onBack={() => handleNavigate('profile')}
+            onViewPublicProfile={(username) => {
+              setPublicProfileTarget(username);
+              setRoute('profile_public');
+              window.history.pushState({}, '', `/profile/${encodeURIComponent(username)}`);
+              window.scrollTo({ top: 0, behavior: 'auto' });
+            }}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'profile_public' && (
+          <PublicProfilePage
+            usernameOrUid={publicProfileTarget}
+            myUid={user?.uid || ''}
+            friendUids={friendUids}
+            onBack={() => handleNavigate('friends')}
+            onAddFriend={async (target) => {
+              if (!user) {
+                showToast('Masuk dulu untuk menambah teman.');
+                return;
+              }
+              try {
+                const status = await sendFriendRequest(
+                  { uid: user.uid, displayName: progress.displayName, avatarId: progress.avatarId },
+                  {
+                    uid: target.uid,
+                    displayName: target.displayName,
+                    avatarId: target.avatarId,
+                    friendCode: target.friendCode || '000000',
+                    level: target.level,
+                    xp: target.xp,
+                    bestScore: target.bestScore || 0,
+                    gamesPlayed: target.gamesPlayed || 0,
+                    totalCorrect: target.totalCorrect || 0,
+                    bestCombo: target.bestCombo || 0,
+                    dailyStreak: target.dailyStreak || 0,
+                    unlockedAchievements: target.unlockedAchievements || [],
+                  }
+                );
+                if (status === 'sent') showToast(`Permintaan teman dikirim ke ${target.displayName}.`);
+                else if (status === 'already_friends') showToast(`Kamu sudah berteman dengan ${target.displayName}.`);
+                else showToast('Permintaan pertemanan sudah diproses.');
+              } catch {
+                showToast('Gagal mengirim permintaan teman.');
+              }
+            }}
+            onOpenMessage={(target) => {
+              setDmTargetProfile(target);
+              handleNavigate('messages');
+            }}
+            onChallengeDuel={async (target) => {
+              if (!user) {
+                showToast('Masuk dulu untuk menantang duel.');
+                return;
+              }
+              try {
+                const duelCode = Math.random().toString(36).slice(2, 8).toUpperCase();
+                await sendGameInviteInbox({
+                  recipientUid: target.uid,
+                  senderName: progress.displayName,
+                  inviteKind: 'duel',
+                  title: `Tantangan Duel dari ${progress.displayName}!`,
+                  body: `Ayo duel HAH?! sekarang. Gunakan kode room ${duelCode}.`,
+                  targetCode: duelCode,
+                  targetRoute: '/arcade',
+                });
+                setInviteRoomCode(duelCode);
+                setMultiplayerMode('duel');
+                handleNavigate('multiplayer');
+                showToast(`Undangan duel dikirim ke Inbox ${target.displayName}!`);
+              } catch {
+                setMultiplayerMode('duel');
+                handleNavigate('multiplayer');
+              }
+            }}
             onShowToast={showToast}
           />
         )}

@@ -1,16 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
   DEFAULT_ARCADE_WORDS,
   generateWordSearch,
   scrambleWord,
 } from '../../arcade/engines/puzzleEngines';
-import { ArcadeWordEntry } from '../../types/arcade';
+import { ArcadeLiveStateSnapshot, ArcadeWordEntry } from '../../types/arcade';
 
 export const WordGame: React.FC<{
   customWords?: ArcadeWordEntry[];
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ customWords = [], onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ customWords = [], onFinishLocal, onLiveState }) => {
   const [subMode, setSubMode] = useState<'guess' | 'scramble' | 'search'>('guess');
   const [lang, setLang] = useState<'all' | 'id' | 'en'>('all');
   const [roundIdx, setRoundIdx] = useState(0);
@@ -68,16 +69,67 @@ export const WordGame: React.FC<{
   const handleWordSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const w = searchInput.trim().toUpperCase();
-    if (wsData.placedWords.includes(w) && !foundWords.includes(w)) {
+    if (!w) return;
+    if (foundWords.includes(w)) {
+      setFeedback(`Kata ${w} sudah ditemukan!`);
+      setSearchInput('');
+      return;
+    }
+    if (wsData.placedWords.includes(w)) {
       const nextFound = [...foundWords, w];
       setFoundWords(nextFound);
       setSearchInput('');
       setScore((s) => s + 50);
+      setFeedback(
+        nextFound.length === wsData.placedWords.length
+          ? 'Hebat! Semua kata ditemukan! (+150 bonus)'
+          : `Ditemukan: ${w}! (+50 poin)`
+      );
       if (nextFound.length === wsData.placedWords.length) {
         onFinishLocal?.({ result: 'win', score: 150, durationSec: 30 });
       }
+    } else {
+      setFeedback(`Kata "${w}" tidak ada di daftar.`);
     }
   };
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const solved = feedback.startsWith('BENAR!');
+    onLiveState({
+      stateJson: JSON.stringify({
+        subMode,
+        lang: current.language,
+        category: current.category,
+        clue: current.clue,
+        length: current.word.length,
+        pattern:
+          subMode === 'guess'
+            ? current.word
+                .split('')
+                .map((ch, i) => (solved || i === 0 ? ch : '_'))
+                .join(' ')
+            : subMode === 'scramble'
+              ? solved
+                ? current.word
+                : scrambled
+              : '',
+        wsGrid: subMode === 'search' ? wsData.grid : [],
+        wsWords: subMode === 'search' ? wsData.placedWords : [],
+        foundWords,
+        score,
+        feedback,
+      }),
+      label:
+        subMode === 'search'
+          ? `Word Search · ${foundWords.length}/${wsData.placedWords.length} kata`
+          : subMode === 'scramble'
+            ? `Acak Huruf · Skor ${score}`
+            : `Tebak Kata · Skor ${score}`,
+      score,
+      status: 'playing',
+    });
+  }, [onLiveState, subMode, current, scrambled, wsData, foundWords, score, feedback]);
 
   return (
     <div className="space-y-4 max-w-lg mx-auto text-center">
@@ -100,7 +152,14 @@ export const WordGame: React.FC<{
         ))}
         <select
           value={lang}
-          onChange={(e) => setLang(e.target.value as 'all' | 'id' | 'en')}
+          onChange={(e) => {
+            setLang(e.target.value as 'all' | 'id' | 'en');
+            setRoundIdx(0);
+            setInput('');
+            setFeedback('');
+            setFoundWords([]);
+            setSearchInput('');
+          }}
           className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold"
         >
           <option value="all">ID + EN</option>
@@ -187,6 +246,7 @@ export const WordGame: React.FC<{
               Klaim
             </button>
           </form>
+          {feedback && <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{feedback}</p>}
           <button
             type="button"
             onClick={nextWord}

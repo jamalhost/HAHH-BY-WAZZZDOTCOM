@@ -23,9 +23,9 @@ import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import {
   createDefaultExtendedProfile,
   deleteMyAccountRecords,
-  fetchProfilePhoto,
   upsertExtendedProfile,
 } from '../lib/socialService';
+import { fetchSyncedAvatarUrl, getLocalGuestAvatar } from '../lib/avatarStorageService';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 import {
@@ -87,9 +87,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   React.useEffect(() => {
     if (!user) {
       setPlayroomStats(null);
+      setPhotoUrl(getLocalGuestAvatar());
       return;
     }
-    fetchProfilePhoto(user.uid).then(setPhotoUrl);
+    fetchSyncedAvatarUrl(user.uid, true).then(setPhotoUrl);
     fetchPlayroomPlayerStats(user.uid).then(setPlayroomStats);
   }, [user]);
 
@@ -174,6 +175,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('profile_settings')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              Edit Profil & Avatar
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('inbox')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              Inbox
+            </button>
             <button
               type="button"
               onClick={() => onNavigate('bookmarks')}
@@ -469,6 +484,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             )}
           </div>
         </form>
+
+        {!user && (
+          <div className="mt-5">
+            <ProfilePhotoEditor
+              uid={null}
+              currentPhotoUrl={photoUrl}
+              onUpdated={(url) => setPhotoUrl(url)}
+            />
+          </div>
+        )}
       </section>
 
       {/* Public Profile, Photo Crop, Bio, Social Links & Privacy */}

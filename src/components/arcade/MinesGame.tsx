@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 import { Flag, RotateCcw } from 'lucide-react';
 import {
   createEmptyMinesBoard,
@@ -15,7 +16,8 @@ const PRESETS = {
 
 export const MinesGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const [presetKey, setPresetKey] = useState<'easy' | 'medium' | 'hard'>('easy');
   const preset = PRESETS[presetKey];
   const [board, setBoard] = useState<MineCell[]>(() => createEmptyMinesBoard(preset.rows, preset.cols));
@@ -82,6 +84,34 @@ export const MinesGame: React.FC<{
   };
 
   const flagCount = board.filter((c) => c.flagged).length;
+
+  useEffect(() => {
+    if (!onLiveState) return;
+    const revealedCount = board.filter((c) => c.revealed).length;
+    const label =
+      status === 'won'
+        ? `Menang! Semua ranjau aman!`
+        : status === 'lost'
+          ? 'DUAR! Kena ranjau!'
+          : `Ranjau tersisa: ${Math.max(0, preset.mines - flagCount)} · Terbuka: ${revealedCount}`;
+    onLiveState({
+      stateJson: JSON.stringify({
+        rows: preset.rows,
+        cols: preset.cols,
+        mines: preset.mines,
+        flags: flagCount,
+        status,
+        // Mask unrevealed mines unless lost so TV cannot spoil the game
+        cells: board.map((c) =>
+          c.revealed ? (c.isMine ? 'M' : c.adj) : status === 'lost' && c.isMine ? 'M' : c.flagged ? 'F' : -1
+        ),
+      }),
+      label,
+      score: Math.max(0, revealedCount * 5),
+      status: status === 'playing' ? 'playing' : 'finished',
+      winnerText: status === 'playing' ? '' : label,
+    });
+  }, [onLiveState, board, preset.rows, preset.cols, preset.mines, flagCount, status]);
 
   return (
     <div className="space-y-4 text-center">

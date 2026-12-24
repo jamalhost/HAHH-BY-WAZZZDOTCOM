@@ -28,6 +28,7 @@ import {
 import { computeLevelFromXp, getTodayKey } from '../game/engine';
 import { AdminAbuseEvent } from '../types/social';
 import { AdminEventBanner } from '../components/AdminEventBanner';
+import { sanitizeAnnouncementMediaUrl } from '../game/announcementMedia';
 
 interface HomePageProps {
   progress: PlayerProgress;
@@ -234,20 +235,60 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* Active Announcements from Firestore (if any) */}
       {announcements.length > 0 && (
         <section className="space-y-3" aria-label="Pengumuman terbaru">
-          {announcements.slice(0, 2).map((item) => (
-            <div
-              key={item.id}
-              className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-4 flex items-start gap-3"
-            >
-              <Megaphone className="w-5 h-5 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
-              <div>
-                <h2 className="font-display font-bold text-sm text-slate-900 dark:text-white">
-                  {item.title}
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">{item.body}</p>
-              </div>
-            </div>
-          ))}
+          {announcements.slice(0, 3).map((item) => {
+            const safeMedia = sanitizeAnnouncementMediaUrl(item.mediaUrl, item.mediaType);
+            const accentClass =
+              item.type === 'warning'
+                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                : item.type === 'event'
+                  ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800'
+                  : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800';
+            const iconColorClass =
+              item.type === 'warning'
+                ? 'text-amber-600 dark:text-amber-400'
+                : item.type === 'event'
+                  ? 'text-[#A855F7]'
+                  : 'text-[#2563EB] dark:text-[#60A5FA]';
+            return (
+              <article
+                key={item.id}
+                className={`rounded-2xl border p-4 space-y-3 ${accentClass}`}
+              >
+                <div className="flex items-start gap-3">
+                  <Megaphone className={`w-5 h-5 shrink-0 mt-0.5 ${iconColorClass}`} />
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-display font-bold text-sm text-slate-900 dark:text-white">
+                      {item.title}
+                    </h2>
+                    <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                      {item.body}
+                    </p>
+                  </div>
+                </div>
+                {safeMedia.valid && safeMedia.url && safeMedia.mediaType === 'image' && (
+                  <div className="overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-slate-900/5">
+                    <img
+                      src={safeMedia.url}
+                      alt={item.title}
+                      loading="lazy"
+                      className="w-full max-h-72 object-cover"
+                    />
+                  </div>
+                )}
+                {safeMedia.valid && safeMedia.url && safeMedia.mediaType === 'video' && (
+                  <div className="overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-black">
+                    <video
+                      src={safeMedia.url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-80 bg-black"
+                    />
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </section>
       )}
 

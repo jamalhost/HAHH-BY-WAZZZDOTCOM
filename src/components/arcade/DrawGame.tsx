@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArcadeLiveStateSnapshot } from '../../types/arcade';
 import { Eraser, RefreshCw, Trash2 } from 'lucide-react';
 import { DEFAULT_DRAW_WORDS } from '../../arcade/engines/puzzleEngines';
 
@@ -6,7 +7,8 @@ const COLORS = ['#111827', '#2563EB', '#FF5C8A', '#A855F7', '#FACC15', '#10B981'
 
 export const DrawGame: React.FC<{
   onFinishLocal?: (params: { result: 'win' | 'loss' | 'draw'; score: number; durationSec: number }) => void;
-}> = ({ onFinishLocal }) => {
+  onLiveState?: (snap: ArcadeLiveStateSnapshot) => void;
+}> = ({ onFinishLocal, onLiveState }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
   const [color, setColor] = useState(COLORS[0]);
@@ -14,6 +16,35 @@ export const DrawGame: React.FC<{
   const [eraser, setEraser] = useState(false);
   const [word, setWord] = useState(() => DEFAULT_DRAW_WORDS[Math.floor(Math.random() * DEFAULT_DRAW_WORDS.length)]);
   const [showWord, setShowWord] = useState(true);
+  const [strokeCount, setStrokeCount] = useState(0);
+
+  const emitCanvasSnapshot = (nextWord = word, nextStrokes = strokeCount) => {
+    if (!onLiveState || !canvasRef.current) return;
+    try {
+      const thumb = document.createElement('canvas');
+      thumb.width = 384;
+      thumb.height = 228;
+      const tctx = thumb.getContext('2d');
+      if (!tctx) return;
+      tctx.fillStyle = '#FFFFFF';
+      tctx.fillRect(0, 0, thumb.width, thumb.height);
+      tctx.drawImage(canvasRef.current, 0, 0, thumb.width, thumb.height);
+      const imageDataUrl = thumb.toDataURL('image/jpeg', 0.45);
+      // Never expose the secret word to TV spectators — only show masked letter length.
+      const masked = `${nextWord.length} huruf`;
+      onLiveState({
+        stateJson: JSON.stringify({
+          imageDataUrl,
+          hint: masked,
+          strokes: nextStrokes,
+        }),
+        label: `Sedang menggambar · Tebak kata (${masked})`,
+        status: 'playing',
+      });
+    } catch {
+      // ignore canvas export errors
+    }
+  };
 
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
@@ -21,6 +52,7 @@ export const DrawGame: React.FC<{
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvasRef.current.width, canvasRef.current.height);
     }
+    emitCanvasSnapshot(word, 0);
   }, []);
 
   const getPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -59,12 +91,22 @@ export const DrawGame: React.FC<{
     if (c && ctx) {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, c.width, c.height);
+      setStrokeCount(0);
+      emitCanvasSnapshot(word, 0);
     }
   };
 
   const nextWord = () => {
-    setWord(DEFAULT_DRAW_WORDS[Math.floor(Math.random() * DEFAULT_DRAW_WORDS.length)]);
-    clearCanvas();
+    const w = DEFAULT_DRAW_WORDS[Math.floor(Math.random() * DEFAULT_DRAW_WORDS.length)];
+    setWord(w);
+    const c = canvasRef.current;
+    const ctx = c?.getContext('2d');
+    if (c && ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, c.width, c.height);
+    }
+    setStrokeCount(0);
+    emitCanvasSnapshot(w, 0);
     onFinishLocal?.({ result: 'win', score: 60, durationSec: 20 });
   };
 
@@ -101,8 +143,20 @@ export const DrawGame: React.FC<{
         height={380}
         onPointerDown={handleDown}
         onPointerMove={handleMove}
-        onPointerUp={() => (drawingRef.current = false)}
-        onPointerLeave={() => (drawingRef.current = false)}
+        onPointerUp={() => {
+          if (!drawingRef.current) return;
+          drawingRef.current = false;
+          const nextCount = strokeCount + 1;
+          setStrokeCount(nextCount);
+          emitCanvasSnapshot(word, nextCount);
+        }}
+        onPointerLeave={() => {
+          if (!drawingRef.current) return;
+          drawingRef.current = false;
+          const nextCount = strokeCount + 1;
+          setStrokeCount(nextCount);
+          emitCanvasSnapshot(word, nextCount);
+        }}
         className="w-full rounded-2xl border-4 border-slate-900 bg-white touch-none cursor-crosshair"
       />
 

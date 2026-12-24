@@ -45,6 +45,7 @@ import { ChessBoardView } from '../components/arcade/ChessGame';
 import { XoBoardView } from '../components/arcade/XoGame';
 import { ConnectBoardView } from '../components/arcade/ConnectGame';
 import { CheckersBoardView } from '../components/arcade/CheckersGame';
+import { TvLiveExtraBoard } from '../components/arcade/TvLiveBoards';
 
 interface ArcadeTvPageProps {
   broadcastId: string;
@@ -149,7 +150,8 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
       setMatch(null);
       return;
     }
-    const unsubMatch = subscribeArcadeMatch(broadcast.matchId, setMatch);
+    const hasOnlineMatch = Boolean(broadcast.matchId && !broadcast.matchId.startsWith('solo_'));
+    const unsubMatch = hasOnlineMatch ? subscribeArcadeMatch(broadcast.matchId, setMatch) : () => {};
     const unsubViewers = subscribeTvViewerCount(broadcast.id, setViewerCount);
     const unsubMsgs = broadcast.chatEnabled
       ? subscribeTvMessages(broadcast.id, setMessages)
@@ -192,7 +194,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // ignore clipboard errors
+      setShowQr(true);
     }
   };
 
@@ -379,7 +381,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                             {b.title}
                           </h3>
                           <p className="text-xs text-slate-400 truncate">
-                            {g?.name || b.gameId} · Host: {b.hostName}
+                            {g?.name || b.gameId} · {(b.sourceType || (b.matchId && !b.matchId.startsWith('solo_') ? 'duel' : 'solo')).toUpperCase()} · Host: {b.hostName}
                           </p>
                         </div>
                       </div>
@@ -487,25 +489,60 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
   }
 
   const gameDef = ARCADE_GAMES_BY_ID[broadcast.gameId];
-  const players = match ? Object.values(match.players).sort((a, b) => a.seat - b.seat) : [];
+  const players =
+    match && Object.keys(match.players || {}).length > 0
+      ? Object.values(match.players).sort((a, b) => a.seat - b.seat)
+      : Array.isArray(broadcast.livePlayers)
+        ? broadcast.livePlayers.slice().sort((a, b) => a.seat - b.seat)
+        : [];
   const isLive = broadcast.status === 'live';
+  const effectiveStateJson = broadcast.liveStateJson || match?.stateJson || '';
+  const effectiveStatus =
+    match?.status === 'finished' || broadcast.liveStatus === 'finished'
+      ? 'finished'
+      : match?.status || broadcast.liveStatus || 'playing';
+  const effectiveLabel = broadcast.liveLabel || match?.lastMoveText || '';
+  const effectiveMoveHistory =
+    (match?.moveHistory && match.moveHistory.length > 0
+      ? match.moveHistory
+      : broadcast.liveMoveHistory) || [];
+  const modeLabel = (
+    broadcast.sourceType ||
+    (match ? match.mode : broadcast.matchId && !broadcast.matchId.startsWith('solo_') ? 'duel' : 'solo')
+  ).toUpperCase();
+  const winnerBanner =
+    match?.status === 'finished'
+      ? `Pertandingan Selesai: ${
+          match.winnerUid === 'draw'
+            ? 'Seri / Remis'
+            : match.players[match.winnerUid]?.displayName || 'Pemenang ditentukan'
+        }${match.winReason ? ` (${match.winReason})` : ''}`
+      : broadcast.liveStatus === 'finished' && broadcast.liveWinnerText
+        ? broadcast.liveWinnerText
+        : '';
 
   const renderSpectatorBoard = () => {
-    if (!match) {
+    if (!effectiveStateJson && !match) {
       return (
         <div className="rounded-3xl bg-[#111827] border-2 border-slate-700 p-10 text-center space-y-2">
           <p className="font-display font-bold text-lg text-slate-200">
-            Menunggu data pertandingan...
+            Menunggu data papan permainan langsung...
           </p>
-          <p className="text-xs text-slate-400">ID Match: {broadcast.matchId}</p>
+          <p className="text-xs text-slate-400">
+            {gameDef?.name || broadcast.gameId} · {modeLabel} · {broadcast.id}
+          </p>
         </div>
       );
     }
 
     try {
-      if (match.gameId === 'chess') {
-        const parsed = JSON.parse(match.stateJson || '{}') as { fen?: string };
-        const state = parsed.fen ? parseFen(parsed.fen) : createInitialChessState();
+      if (broadcast.gameId === 'chess' && effectiveStateJson) {
+        const parsed = JSON.parse(effectiveStateJson) as {
+          fen?: string;
+          lastMove?: { from: number; to: number } | null;
+        };
+        const base = parsed.fen ? parseFen(parsed.fen) : createInitialChessState();
+        const state = { ...base, lastMove: parsed.lastMove || null };
         return (
           <div className="w-full flex justify-center">
             <ChessBoardView
@@ -517,16 +554,16 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
         );
       }
 
-      if (match.gameId === 'xo') {
-        const parsed = JSON.parse(match.stateJson || '{}') as { size?: number; board?: XoCell[] };
+      if (broadcast.gameId === 'xo' && effectiveStateJson) {
+        const parsed = JSON.parse(effectiveStateJson) as { size?: number; board?: XoCell[] };
         const size: 3 | 5 = parsed.size === 5 ? 5 : 3;
         const board = Array.isArray(parsed.board) ? parsed.board : (Array(size * size).fill('') as XoCell[]);
         const win = checkXoWinner(board, size);
         return <XoBoardView board={board} size={size} winLine={win.line} interactive={false} />;
       }
 
-      if (match.gameId === 'connect') {
-        const parsed = JSON.parse(match.stateJson || '{}') as { board?: ConnectCell[] };
+      if (broadcast.gameId === 'connect' && effectiveStateJson) {
+        const parsed = JSON.parse(effectiveStateJson) as { board?: ConnectCell[] };
         const board =
           Array.isArray(parsed.board) && parsed.board.length === 42
             ? parsed.board
@@ -535,13 +572,13 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
         return <ConnectBoardView board={board} winLine={win.line} interactive={false} />;
       }
 
-      if (match.gameId === 'checkers') {
-        const parsed = JSON.parse(match.stateJson || '{}') as { board?: CheckerCell[] };
+      if (broadcast.gameId === 'checkers' && effectiveStateJson) {
+        const parsed = JSON.parse(effectiveStateJson) as { board?: CheckerCell[] };
         const board =
           Array.isArray(parsed.board) && parsed.board.length === 64
             ? parsed.board
             : createCheckersBoard();
-        const nextTurn: 1 | 2 = match.players[match.turnUid]?.seat === 1 ? 2 : 1;
+        const nextTurn: 1 | 2 = match && match.players[match.turnUid]?.seat === 1 ? 2 : 1;
         const win = checkCheckersWinner(board, nextTurn);
         return (
           <div className="space-y-3 w-full">
@@ -554,11 +591,18 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
           </div>
         );
       }
+
+      if (effectiveStateJson) {
+        const extra = (
+          <TvLiveExtraBoard gameId={broadcast.gameId} stateJson={effectiveStateJson} />
+        );
+        if (extra) return extra;
+      }
     } catch {
       // fall through to scoreboard view
     }
 
-    // Scoreboard fallback for other games
+    // Scoreboard fallback when a game hasn't emitted its first board snapshot yet
     return (
       <div className="w-full max-w-2xl rounded-3xl bg-[#111827] border-2 border-slate-700 p-8 text-center space-y-6">
         <div
@@ -572,9 +616,13 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
           {gameDef?.coverEmoji || '🎮'}
         </div>
         <div>
-          <h2 className="font-display font-extrabold text-3xl">{gameDef?.name || match.gameId}</h2>
+          <h2 className="font-display font-extrabold text-3xl">{gameDef?.name || broadcast.gameId}</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Ronde {match.roundNumber} / {match.maxRounds} · Status: {match.status.toUpperCase()}
+            Mode {modeLabel}
+            {(match?.roundNumber || broadcast.liveRound)
+              ? ` · Ronde ${match?.roundNumber || broadcast.liveRound}/${match?.maxRounds || broadcast.liveMaxRounds || 1}`
+              : ''}{' '}
+            · Status: {String(effectiveStatus).toUpperCase()}
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
@@ -629,7 +677,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
               {broadcast.title}
             </h1>
             <p className="text-[11px] text-slate-400 truncate">
-              {gameDef?.name || broadcast.gameId} · Mode Penonton (Hanya Baca) · {broadcast.id}
+              {gameDef?.name || broadcast.gameId} · {modeLabel} · Mode Penonton (Hanya Baca) · {broadcast.id}
             </p>
           </div>
         </div>
@@ -670,21 +718,17 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch max-w-[1600px] w-full mx-auto">
         {/* Center Board */}
         <section className="lg:col-span-8 xl:col-span-9 rounded-3xl bg-[#111827] border-2 border-slate-800 p-4 sm:p-6 flex flex-col items-center justify-center gap-4 min-h-[420px]">
-          {match && match.status === 'finished' && (
+          {winnerBanner && (
             <div className="w-full max-w-xl rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] px-4 py-2.5 text-center font-display font-extrabold text-sm sm:text-base">
-              Pertandingan Selesai:{' '}
-              {match.winnerUid === 'draw'
-                ? 'Seri / Remis'
-                : match.players[match.winnerUid]?.displayName || 'Pemenang ditentukan'}{' '}
-              {match.winReason ? `(${match.winReason})` : ''}
+              {winnerBanner}
             </div>
           )}
 
           {renderSpectatorBoard()}
 
-          {match && match.lastMoveText && (
+          {effectiveLabel && (
             <p className="text-xs font-mono text-slate-300 bg-slate-900 border border-slate-700 rounded-xl px-4 py-1.5">
-              Langkah terakhir: <span className="font-bold text-[#FACC15]">{match.lastMoveText}</span>
+              Status live: <span className="font-bold text-[#FACC15]">{effectiveLabel}</span>
             </p>
           )}
         </section>
@@ -735,11 +779,11 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                 )}
               </div>
 
-              {match && match.moveHistory && match.moveHistory.length > 0 && (
+              {effectiveMoveHistory.length > 0 && (
                 <div className="pt-2 border-t border-slate-800">
                   <p className="text-[11px] font-bold text-slate-400 mb-1.5">Riwayat Langkah</p>
                   <div className="max-h-24 overflow-y-auto flex flex-wrap gap-1.5 text-[11px] font-mono text-slate-300">
-                    {match.moveHistory.slice(-24).map((m, i) => (
+                    {effectiveMoveHistory.slice(-24).map((m, i) => (
                       <span key={i} className="rounded bg-slate-800 px-1.5 py-0.5">
                         {m}
                       </span>
@@ -751,11 +795,12 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
           )}
 
           {broadcast.chatEnabled && (
-            <div className="flex-1 min-h-[220px] rounded-3xl bg-[#111827] border border-slate-800 p-4 flex flex-col gap-3">
-              <h2 className="font-display font-extrabold text-xs uppercase tracking-wider text-slate-400">
-                Obrolan Penonton
-              </h2>
-              <div className="flex-1 overflow-y-auto space-y-2 max-h-[260px] pr-1">
+            <div className="flex-1 min-h-[220px] rounded-3xl bg-[#111827] border border-slate-800 p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-3 flex-1 flex flex-col min-h-0">
+                <h2 className="font-display font-extrabold text-xs uppercase tracking-wider text-slate-400">
+                  Obrolan Penonton
+                </h2>
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                 {messages.length === 0 ? (
                   <p className="text-xs text-slate-500">Belum ada pesan. Sapa pemain dari sini!</p>
                 ) : (
@@ -767,7 +812,8 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                   ))
                 )}
               </div>
-              {chatError && <p className="text-[11px] text-rose-400">{chatError}</p>}
+                {chatError && <p className="text-[11px] text-rose-400">{chatError}</p>}
+              </div>
               <form onSubmit={handleSendChat} className="flex gap-2">
                 <input
                   type="text"

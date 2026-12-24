@@ -137,3 +137,49 @@ export async function compressChatPhoto(file: File, maxDimension = 720, maxChars
 
   return dataUrl;
 }
+
+export async function compressAnnouncementImage(
+  file: File,
+  maxDimension = 960,
+  maxChars = 280_000
+): Promise<{ dataUrl: string; mimeType: 'image/webp' | 'image/jpeg'; sizeBytes: number }> {
+  const img = await loadImageElement(file);
+  let dim = maxDimension;
+  let mimeType: 'image/webp' | 'image/jpeg' = 'image/webp';
+  let dataUrl = '';
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const scale = Math.min(1, dim / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(96, Math.round(img.naturalWidth * scale));
+    const h = Math.max(96, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas tidak tersedia di browser ini.');
+
+    ctx.drawImage(img, 0, 0, w, h);
+
+    mimeType = 'image/webp';
+    let quality = 0.82;
+    dataUrl = canvas.toDataURL(mimeType, quality);
+    if (!dataUrl.startsWith('data:image/webp')) {
+      mimeType = 'image/jpeg';
+      dataUrl = canvas.toDataURL(mimeType, quality);
+    }
+
+    while (dataUrl.length > maxChars && quality > 0.35) {
+      quality -= 0.1;
+      dataUrl = canvas.toDataURL(mimeType, quality);
+    }
+    if (dataUrl.length <= maxChars) {
+      const sizeBytes = Math.round((dataUrl.length * 3) / 4);
+      return { dataUrl, mimeType, sizeBytes };
+    }
+    dim = Math.round(dim * 0.7);
+  }
+
+  throw new Error('Gambar pengumuman masih terlalu besar setelah dikompres. Coba pilih gambar yang lebih ringan.');
+}
+

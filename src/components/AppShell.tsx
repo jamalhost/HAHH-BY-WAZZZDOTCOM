@@ -2,11 +2,11 @@ import React from 'react';
 import {
   Gamepad2,
   Home,
-  MessageCircle,
+  Inbox,
   Moon,
+  Play,
   Settings,
   Sun,
-  Trophy,
   User,
   Volume2,
   VolumeX,
@@ -21,25 +21,24 @@ interface AppShellProps {
   onToggleTheme: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  unreadInboxCount?: number;
   children: React.ReactNode;
 }
 
 const DESKTOP_NAV: Array<{ id: PageRoute; label: string }> = [
   { id: 'home', label: 'Beranda' },
-  { id: 'playroom', label: 'Playroom' },
+  { id: 'modes', label: 'Play' },
   { id: 'arcade', label: 'Arcade' },
-  { id: 'modes', label: 'Mode' },
-  { id: 'world', label: 'Dunia' },
-  { id: 'community', label: 'Komunitas' },
-  { id: 'tournaments', label: 'Turnamen' },
+  { id: 'friends', label: 'Teman' },
+  { id: 'inbox', label: 'Inbox' },
   { id: 'leaderboard', label: 'Peringkat' },
 ];
 
 const MOBILE_TABS: Array<{ id: PageRoute; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: 'Beranda', Icon: Home },
-  { id: 'modes', label: 'Mode', Icon: Gamepad2 },
-  { id: 'leaderboard', label: 'Rank', Icon: Trophy },
-  { id: 'community', label: 'Komunitas', Icon: MessageCircle },
+  { id: 'modes', label: 'Play', Icon: Play },
+  { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
+  { id: 'inbox', label: 'Inbox', Icon: Inbox },
   { id: 'profile', label: 'Profil', Icon: User },
 ];
 
@@ -50,6 +49,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onToggleTheme,
   soundEnabled,
   onToggleSound,
+  unreadInboxCount = 0,
   children,
 }) => {
   const isPlaying =
@@ -90,20 +90,27 @@ export const AppShell: React.FC<AppShellProps> = ({
               const active =
                 route === item.id ||
                 (item.id === 'modes' &&
-                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks' || route === 'family')) ||
-                (item.id === 'community' && (route === 'messages' || route === 'friends'));
+                  (route === 'multiplayer' || route === 'results' || route === 'bookmarks' || route === 'family' || route === 'world')) ||
+                (item.id === 'arcade' && (route === 'playroom' || route === 'arcade_join')) ||
+                (item.id === 'friends' && route === 'community') ||
+                (item.id === 'inbox' && route === 'messages');
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`relative text-sm font-semibold whitespace-nowrap shrink-0 py-1 cursor-pointer transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap shrink-0 py-1 cursor-pointer transition-colors ${
                     active
                       ? 'text-[#2563EB] dark:text-[#FACC15]'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {item.label}
+                  {item.id === 'inbox' && unreadInboxCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#FF5C8A] text-white text-[10px] font-extrabold leading-none">
+                      {unreadInboxCount > 99 ? '99+' : unreadInboxCount}
+                    </span>
+                  )}
                   {active && (
                     <span className="block absolute left-0 right-0 -bottom-[19px] h-[3px] rounded-t bg-[#2563EB] dark:bg-[#FACC15]" />
                   )}
@@ -157,9 +164,9 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Quiet Footer (Desktop) */}
       <footer className="hidden md:block border-t border-slate-200 dark:border-slate-800 py-6">
-        <div className="max-w-6xl mx-auto px-6 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>HAH?! · THINK. GUESS. WHAT?!</span>
-          <div className="flex items-center gap-5">
+        <div className="max-w-6xl mx-auto px-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <span className="whitespace-nowrap font-medium">HAH?! · THINK. GUESS. WHAT?!</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 [&>button]:whitespace-nowrap">
             <button
               type="button"
               onClick={() => onNavigate('playroom')}
@@ -187,6 +194,27 @@ export const AppShell: React.FC<AppShellProps> = ({
               className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
               Teman
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('community')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Komunitas
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('tournaments')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Turnamen
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('profile_settings')}
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Edit Profil
             </button>
             <button
               type="button"
@@ -241,23 +269,29 @@ export const AppShell: React.FC<AppShellProps> = ({
                   route === 'multiplayer' ||
                   route === 'world' ||
                   route === 'bookmarks' ||
-                  route === 'arcade' ||
-                  route === 'playroom' ||
                   route === 'family')) ||
-              (id === 'community' &&
-                (route === 'messages' || route === 'friends' || route === 'tournaments'));
+              (id === 'arcade' && (route === 'playroom' || route === 'arcade_join')) ||
+              (id === 'inbox' && route === 'messages') ||
+              (id === 'profile' && (route === 'profile_settings' || route === 'profile_public' || route === 'friends' || route === 'community' || route === 'leaderboard' || route === 'tournaments'));
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => onNavigate(id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
                   active
                     ? 'text-[#2563EB] dark:text-[#FACC15]'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <span className="relative">
+                  <Icon className="w-5 h-5" />
+                  {id === 'inbox' && unreadInboxCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 px-1 min-w-[16px] h-4 rounded-full bg-[#FF5C8A] text-white text-[9px] font-extrabold inline-flex items-center justify-center leading-none">
+                      {unreadInboxCount > 9 ? '9+' : unreadInboxCount}
+                    </span>
+                  )}
+                </span>
                 <span className="text-[11px] font-semibold leading-none">{label}</span>
               </button>
             );
