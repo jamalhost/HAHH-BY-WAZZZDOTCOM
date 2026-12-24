@@ -1,10 +1,12 @@
 export const OPENING_WIDTH = 1280;
 export const OPENING_HEIGHT = 720;
 export const OPENING_FPS = 30;
-export const OPENING_DURATION_MS = 11400;
+export const OPENING_DURATION_MS = 15000;
 export const AUTOPLAY_INTRO_STORAGE_KEY = 'hah_autoplay_intro';
 export const OPENING_CREDIT_IG = '@wazzz.dotcom';
 export const OPENING_CREDIT_IG_URL = 'https://www.instagram.com/wazzz.dotcom/';
+export const OPENING_CREDIT_ROLE = 'CREATED & DEVELOPED BY';
+export const OPENING_CREDIT_SUB = 'UI/UX  ·  Game System  ·  Audio  ·  HAH?! Studio  ·  2026';
 
 export type OpeningSceneId =
   | 'cold_open'
@@ -28,17 +30,17 @@ export interface OpeningFeatureCard {
 }
 
 export const OPENING_SCENE_BOUNDS = {
-  coldOpenEnd: 1800,
-  logoRevealEnd: 3800,
-  featuresEnd: 7000,
-  updateNoticeEnd: 9200,
+  coldOpenEnd: 2000,
+  logoRevealEnd: 4200,
+  featuresEnd: 9600,
+  updateNoticeEnd: 11800,
   total: OPENING_DURATION_MS,
 } as const;
 
 export const OPENING_WORDS = [
-  { text: 'MIKIR.', startMs: 0, endMs: 580, bg: '#2563EB', fg: '#FFFFFF' },
-  { text: 'TEBAK.', startMs: 580, endMs: 1160, bg: '#FF5C8A', fg: '#FFFFFF' },
-  { text: 'HAH?!', startMs: 1160, endMs: 1800, bg: '#FACC15', fg: '#111827' },
+  { text: 'MIKIR.', startMs: 0, endMs: 650, bg: '#2563EB', fg: '#FFFFFF' },
+  { text: 'TEBAK.', startMs: 650, endMs: 1300, bg: '#FF5C8A', fg: '#FFFFFF' },
+  { text: 'HAH?!', startMs: 1300, endMs: 2000, bg: '#FACC15', fg: '#111827' },
 ] as const;
 
 export const OPENING_FEATURES: OpeningFeatureCard[] = [
@@ -58,7 +60,7 @@ export const OPENING_FEATURES: OpeningFeatureCard[] = [
     eyebrow: 'WORLD CHALLENGE',
     title: '195 NEGARA DUNIA',
     subtitle: 'Adu wawasan bendera & ibu kota 6 benua bareng bestie!',
-    bgHex: '#0EA5E9',
+    bgHex: '#0284C7',
     accentHex: '#FACC15',
     badgeText: 'AUTO PINTER DIKIT',
     imageKey: 'daily',
@@ -67,23 +69,32 @@ export const OPENING_FEATURES: OpeningFeatureCard[] = [
     id: 'family',
     eyebrow: 'MODE KELUARGA TV',
     title: 'BEL, VOTING & NGETIK',
-    subtitle: 'Soal di TV tanpa ribet login, duluan pencet di HP!',
-    bgHex: '#A855F7',
+    subtitle: 'Soal di Smart TV tanpa ribet login, pencet langsung di HP!',
+    bgHex: '#7C3AED',
     accentHex: '#FACC15',
     badgeText: 'FIX RAME BARENG',
     imageKey: 'trap',
   },
   {
-    id: 'multiplayer',
-    eyebrow: 'DUEL & PARTY',
-    title: 'MABAR REAL-TIME',
-    subtitle: '1 vs 1, room party, atur durasi suka-suka + voice chat!',
-    bgHex: '#FF5C8A',
+    id: 'arcade',
+    eyebrow: 'ARCADE & PLAYROOM',
+    title: 'DUEL, PARTY & TV',
+    subtitle: 'Catur, mini-game seru, hingga 8 pemain + HAH?! TV live!',
+    bgHex: '#E11D74',
     accentHex: '#FACC15',
-    badgeText: 'GAS GAS GAS',
+    badgeText: 'PLAY. COMPETE. HAVE FUN.',
     imageKey: 'mascot',
   },
 ];
+
+export const OPENING_SCENE_MARKERS = [
+  { label: 'Intro', sec: 0 },
+  { label: 'Logo', sec: 2.0 },
+  { label: '14K+ Soal', sec: 4.2 },
+  { label: 'Arcade & TV', sec: 8.25 },
+  { label: 'Update', sec: 9.6 },
+  { label: 'Kredit', sec: 11.8 },
+] as const;
 
 export interface OpeningState {
   elapsedMs: number;
@@ -184,19 +195,20 @@ export function getOpeningState(elapsedMsRaw: number): OpeningState {
   const featureIndex = Math.min(OPENING_FEATURES.length - 1, Math.floor(featRel / perCard));
   const featureProgress = clamp01((featRel - featureIndex * perCard) / perCard);
 
-  // Subtle camera impact shake & flash synced to musical hits
-  const hitTimes = [0, 580, 1160, 1800, 3800, 4600, 5400, 6200, 7000, 9200];
+  // Impact camera shake & subtle beat flash synced to soundtrack hits (ms)
+  const hitTimes = [0, 650, 1300, 2000, 4200, 5550, 6900, 8250, 9600, 11800];
   let shake = 0;
   let flashAlpha = 0;
   for (const hit of hitTimes) {
     const dt = elapsedMs - hit;
-    if (dt >= 0 && dt < 220) {
-      const decay = 1 - dt / 220;
-      const strength = hit === 1800 || hit === 9200 ? 1.0 : hit === 7000 ? 0.45 : 0.6;
+    if (dt >= 0 && dt < 240) {
+      const decay = 1 - dt / 240;
+      const isMajor = hit === 2000 || hit === 11800;
+      const strength = isMajor ? 1.0 : hit === 9600 ? 0.5 : 0.65;
       shake = Math.max(shake, decay * decay * 14 * strength);
       flashAlpha = Math.max(
         flashAlpha,
-        decay * decay * (hit === 1800 || hit === 9200 ? 0.5 : hit === 7000 ? 0.2 : 0.22)
+        decay * decay * (isMajor ? 0.52 : hit === 9600 ? 0.2 : 0.24)
       );
     }
   }

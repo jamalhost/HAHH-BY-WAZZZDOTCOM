@@ -1,5 +1,7 @@
 import {
   OPENING_CREDIT_IG,
+  OPENING_CREDIT_ROLE,
+  OPENING_CREDIT_SUB,
   OPENING_DURATION_MS,
   OPENING_FEATURES,
   OPENING_FPS,
@@ -160,6 +162,97 @@ function drawConfetti(
   }
 }
 
+function drawAmbientParticles(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  elapsedSec: number,
+  count = 26
+) {
+  ctx.save();
+  for (let i = 0; i < count; i += 1) {
+    const s = 41 + i * 19.7;
+    const baseX = seededRandom(s) * w;
+    const baseY = seededRandom(s + 2) * h;
+    const speedY = 26 + seededRandom(s + 3) * 44;
+    const driftX = Math.sin(elapsedSec * (0.9 + seededRandom(s + 4)) + i) * 32;
+    const x = (baseX + driftX + w) % w;
+    const y = (baseY - elapsedSec * speedY + h * 10) % h;
+    const radius = 2.5 + seededRandom(s + 5) * 6.5;
+    const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(elapsedSec * 3.8 + i * 1.7));
+
+    ctx.globalAlpha = twinkle * 0.65;
+    ctx.fillStyle = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBeatBars(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  elapsedSec: number,
+  alpha = 0.75
+) {
+  const barCount = 34;
+  const totalW = 760;
+  const startX = (w - totalW) / 2;
+  const gap = 8;
+  const bw = (totalW - gap * (barCount - 1)) / barCount;
+  const baseY = h - 14;
+  // 128 BPM beat pulse
+  const beatPhase = (elapsedSec * (128 / 60)) % 1;
+  const kick = Math.pow(1 - beatPhase, 2.8);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (let i = 0; i < barCount; i += 1) {
+    const centerDist = Math.abs(i - (barCount - 1) / 2) / (barCount / 2);
+    const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 7.2 + i * 0.55);
+    const env = 1 - centerDist * 0.62;
+    const bh = 5 + (wave * 17 + kick * 19) * env;
+    const x = startX + i * (bw + gap);
+    const grad = ctx.createLinearGradient(x, baseY - bh, x, baseY);
+    grad.addColorStop(0, '#FACC15');
+    grad.addColorStop(0.55, '#FF5C8A');
+    grad.addColorStop(1, '#2563EB');
+    ctx.fillStyle = grad;
+    drawRoundedRect(ctx, x, baseY - bh, bw, bh, 4);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCinemaProgressBar(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  progress: number
+) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(0, h - 7, w, 7);
+  const pw = Math.max(0, Math.min(w, w * progress));
+  if (pw > 0) {
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#2563EB');
+    grad.addColorStop(0.35, '#A855F7');
+    grad.addColorStop(0.68, '#FF5C8A');
+    grad.addColorStop(1, '#FACC15');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, h - 7, pw, 7);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(pw, h - 3.5, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawHahWordmark(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -259,11 +352,11 @@ function drawArtworkCard(
   drawRoundedRect(ctx, -half + 14, -half + 14, size, size, 42);
   ctx.fill();
 
-  // Yellow outer rim
+  // Yellow outer sticker rim
   ctx.fillStyle = '#FACC15';
-  drawRoundedRect(ctx, -half - 8, -half - 8, size + 16, size + 16, 48);
+  drawRoundedRect(ctx, -half - 11, -half - 11, size + 22, size + 22, 50);
   ctx.fill();
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5;
   ctx.strokeStyle = '#111827';
   ctx.stroke();
 
@@ -380,12 +473,12 @@ function drawLogoReveal(
   elapsedMs: number,
   images: OpeningImagesMap
 ) {
-  const localSec = (elapsedMs - 1800) / 1000;
+  const localSec = Math.max(0, (elapsedMs - OPENING_SCENE_BOUNDS.coldOpenEnd) / 1000);
 
   // Deep electric navy studio backdrop
   const bgGrad = ctx.createRadialGradient(w * 0.48, h * 0.5, 60, w * 0.5, h * 0.5, w * 0.78);
   bgGrad.addColorStop(0, '#2563EB');
-  bgGrad.addColorStop(0.58, '#1E1B4B');
+  bgGrad.addColorStop(0.55, '#1E1B4B');
   bgGrad.addColorStop(1, '#0B1120');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
@@ -397,12 +490,13 @@ function drawLogoReveal(
     w * 0.95,
     22,
     localSec * 0.45,
-    'rgba(168,85,247,0.2)',
+    'rgba(168,85,247,0.22)',
     'rgba(37,99,235,0.06)'
   );
   drawHalftonePattern(ctx, w, h, 0.08);
+  drawAmbientParticles(ctx, w, h, elapsedMs / 1000, 24);
 
-  // Diagonal comic accent stripe
+  // Diagonal comic accent stripes
   ctx.save();
   ctx.fillStyle = 'rgba(255,92,138,0.22)';
   ctx.beginPath();
@@ -412,48 +506,67 @@ function drawLogoReveal(
   ctx.lineTo(w * 0.22, h);
   ctx.closePath();
   ctx.fill();
+  ctx.fillStyle = 'rgba(250,204,21,0.12)';
+  ctx.beginPath();
+  ctx.moveTo(w * 0.73, 0);
+  ctx.lineTo(w * 0.79, 0);
+  ctx.lineTo(w * 0.49, h);
+  ctx.lineTo(w * 0.43, h);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 
   // Confetti burst synced to reveal
-  drawConfetti(ctx, w * 0.5, h * 0.5, localSec, 44, 11, 720);
+  drawConfetti(ctx, w * 0.5, h * 0.5, localSec, 52, 11, 740);
 
-  // Left: HAH?! Emblem + Tagline + Micro Label
-  const logoPop = easeOutBack(clamp01(sceneProgress / 0.28), 1.45);
+  // Micro eyebrow above wordmark
+  const eyeP = easeOutCubic(clamp01((sceneProgress - 0.06) / 0.2));
   ctx.save();
-  const logoScale = lerp(0.2, 1.0, logoPop);
-  ctx.translate(w * 0.31, h * 0.43);
-  ctx.scale(logoScale, logoScale);
-  drawHahWordmark(ctx, 0, 0, 168, -0.045);
+  ctx.globalAlpha = eyeP;
+  ctx.font = '800 20px "Poppins", "Inter", sans-serif';
+  ctx.fillStyle = '#FACC15';
+  ctx.textAlign = 'center';
+  ctx.letterSpacing = '5px';
+  ctx.fillText('THINK. GUESS. WHAT?!', w * 0.31, h * 0.25 - (1 - eyeP) * 14);
   ctx.restore();
 
-  const tagP = easeOutCubic(clamp01((sceneProgress - 0.18) / 0.25));
+  // Left: HAH?! Emblem + Tagline + Micro Label
+  const logoPop = easeOutBack(clamp01(sceneProgress / 0.26), 1.45);
+  ctx.save();
+  const logoScale = lerp(0.2, 1.0, logoPop);
+  ctx.translate(w * 0.31, h * 0.44);
+  ctx.scale(logoScale, logoScale);
+  drawHahWordmark(ctx, 0, 0, 174, -0.045);
+  ctx.restore();
+
+  const tagP = easeOutCubic(clamp01((sceneProgress - 0.16) / 0.24));
   ctx.save();
   ctx.globalAlpha = tagP;
   drawBadgePill(
     ctx,
     'KUISNYA GEN Z BANGET!',
     w * 0.31,
-    h * 0.65 + (1 - tagP) * 40,
+    h * 0.66 + (1 - tagP) * 36,
     '#FF5C8A',
     '#FFFFFF',
     24
   );
   ctx.restore();
 
-  const subP = easeOutCubic(clamp01((sceneProgress - 0.3) / 0.25));
+  const subP = easeOutCubic(clamp01((sceneProgress - 0.26) / 0.24));
   ctx.save();
   ctx.globalAlpha = subP;
   ctx.font = '700 24px "Inter", system-ui, sans-serif';
   ctx.fillStyle = '#E2E8F0';
   ctx.textAlign = 'center';
-  ctx.fillText('Receh, absurd, tapi bikin nagih parah!', w * 0.31, h * 0.76 + (1 - subP) * 20);
+  ctx.fillText('Receh, absurd, tapi bikin nagih parah!', w * 0.31, h * 0.77 + (1 - subP) * 18);
   ctx.restore();
 
   // Right: Tilted Mascot Frame with clean breathing room during overshoot
-  const mascotPop = easeOutBack(clamp01((sceneProgress - 0.08) / 0.3), 1.15);
+  const mascotPop = easeOutBack(clamp01((sceneProgress - 0.06) / 0.28), 1.15);
   const mx = lerp(w + 260, w * 0.755, mascotPop);
-  const my = h * 0.5 + Math.sin(localSec * 4.2) * 8;
-  drawArtworkCard(ctx, images.mascot, mx, my, 360, 0.045 + Math.sin(localSec * 3) * 0.015, '#A855F7', 'HAH?!');
+  const my = h * 0.5 + Math.sin(localSec * 4.4) * 9;
+  drawArtworkCard(ctx, images.mascot, mx, my, 372, 0.045 + Math.sin(localSec * 3.1) * 0.016, '#A855F7', 'HAH?!');
 }
 
 function drawFeatureCards(
@@ -561,7 +674,7 @@ function drawFeatureCards(
   }
   if (line) ctx.fillText(line, 88, lineY);
 
-  // Bottom highlight badge
+  // Bottom highlight badge + subtle IG watermark
   ctx.font = '800 20px "Poppins", "Inter", sans-serif';
   const badgeW = ctx.measureText(card.badgeText).width + 44;
   ctx.fillStyle = '#111827';
@@ -574,16 +687,26 @@ function drawFeatureCards(
 
   ctx.restore();
 
-  // Right Artwork Card with snappy zoom-in
-  const artEnter = easeOutBack(clamp01(featureProgress / 0.42), 1.15);
+  // Subtle corner credit watermark
+  ctx.save();
+  ctx.font = '700 18px "Poppins", "Inter", sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(`IG ${OPENING_CREDIT_IG}`, 88, h - 32);
+  ctx.restore();
+
+  // Right Artwork Card with snappy zoom-in + subtle float
+  const artEnter = easeOutBack(clamp01(featureProgress / 0.34), 1.15);
   const artX = lerp(w + 260, w * 0.79, artEnter);
-  const artTilt = (featureIndex % 2 === 0 ? -0.055 : 0.055);
+  const artFloat = Math.sin(featureProgress * Math.PI * 2) * 6;
+  const artTilt = (featureIndex % 2 === 0 ? -0.055 : 0.055) + Math.sin(featureProgress * Math.PI) * 0.018;
   drawArtworkCard(
     ctx,
     images[card.imageKey],
     artX,
-    h * 0.52,
-    348,
+    h * 0.52 + artFloat,
+    356,
     artTilt,
     '#111827',
     'HAH?!'
@@ -849,108 +972,140 @@ function drawFinale(
   totalQuestionCount: number,
   images: OpeningImagesMap
 ) {
-  const localSec = (elapsedMs - OPENING_SCENE_BOUNDS.updateNoticeEnd) / 1000;
+  const localSec = Math.max(0, (elapsedMs - OPENING_SCENE_BOUNDS.updateNoticeEnd) / 1000);
+  const totalSec = elapsedMs / 1000;
 
-  const bgGrad = ctx.createRadialGradient(w / 2, h * 0.45, 80, w / 2, h * 0.5, w * 0.78);
-  bgGrad.addColorStop(0, '#3B0764');
-  bgGrad.addColorStop(0.55, '#1E1B4B');
-  bgGrad.addColorStop(1, '#0B1120');
+  const bgGrad = ctx.createRadialGradient(w / 2, h * 0.42, 60, w / 2, h * 0.5, w * 0.8);
+  bgGrad.addColorStop(0, '#4C1D95');
+  bgGrad.addColorStop(0.5, '#1E1B4B');
+  bgGrad.addColorStop(1, '#070B14');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
   drawStarburst(
     ctx,
     w / 2,
-    h * 0.44,
-    w * 0.95,
+    h * 0.4,
+    w * 0.98,
     24,
-    localSec * 0.35,
-    'rgba(250,204,21,0.14)',
+    localSec * 0.38,
+    'rgba(250,204,21,0.16)',
     'rgba(37,99,235,0.06)'
   );
   drawHalftonePattern(ctx, w, h, 0.09);
+  drawAmbientParticles(ctx, w, h, totalSec, 32);
 
-  // Dual confetti fountains
-  drawConfetti(ctx, w * 0.25, h * 0.48, localSec, 32, 77, 620);
-  drawConfetti(ctx, w * 0.75, h * 0.48, localSec, 32, 131, 620);
+  // Dual confetti fountains (second burst at +1.1s for extra energy!)
+  drawConfetti(ctx, w * 0.22, h * 0.44, localSec, 36, 77, 650);
+  drawConfetti(ctx, w * 0.78, h * 0.44, localSec, 36, 131, 650);
+  if (localSec > 1.0) {
+    drawConfetti(ctx, w * 0.5, h * 0.28, localSec - 1.0, 28, 211, 560);
+  }
 
   // Decorative mini mascot circles on left & right shoulders
-  const sidePop = easeOutBack(clamp01((sceneProgress - 0.1) / 0.3), 1.4);
+  const sidePop = easeOutBack(clamp01((sceneProgress - 0.06) / 0.24), 1.35);
   if (images.mascot && images.mascot.complete && images.mascot.naturalWidth > 0) {
-    const drawMini = (mx: number, my: number, tilt: number) => {
+    const drawMini = (mx: number, my: number, tilt: number, phase: number) => {
       ctx.save();
-      ctx.translate(mx, my);
+      ctx.translate(mx, my + Math.sin(localSec * 4.0 + phase) * 8);
       ctx.scale(sidePop, sidePop);
-      ctx.rotate(tilt);
+      ctx.rotate(tilt + Math.sin(localSec * 2.6 + phase) * 0.05);
       ctx.fillStyle = '#FACC15';
       ctx.beginPath();
-      ctx.arc(0, 0, 72, 0, Math.PI * 2);
+      ctx.arc(0, 0, 76, 0, Math.PI * 2);
       ctx.fill();
       ctx.lineWidth = 6;
       ctx.strokeStyle = '#111827';
       ctx.stroke();
       ctx.save();
       ctx.beginPath();
-      ctx.arc(0, 0, 62, 0, Math.PI * 2);
+      ctx.arc(0, 0, 65, 0, Math.PI * 2);
       ctx.clip();
-      drawImageCover(ctx, images.mascot!, -62, -62, 124, 124);
+      drawImageCover(ctx, images.mascot!, -65, -65, 130, 130);
       ctx.restore();
       ctx.restore();
     };
-    drawMini(185, 255, -0.14);
-    drawMini(w - 185, 255, 0.14);
+    drawMini(185, 250, -0.14, 0);
+    drawMini(w - 185, 250, 0.14, Math.PI);
   }
 
   // Grand HAH?! wordmark
-  const logoPop = easeOutBack(clamp01(sceneProgress / 0.28), 1.55);
+  const logoPop = easeOutBack(clamp01(sceneProgress / 0.22), 1.55);
   ctx.save();
-  ctx.translate(w / 2, h * 0.29);
+  ctx.translate(w / 2, h * 0.245);
   ctx.scale(lerp(0.35, 1.0, logoPop), lerp(0.35, 1.0, logoPop));
-  drawHahWordmark(ctx, 0, 0, 185, -0.025);
+  drawHahWordmark(ctx, 0, 0, 168, -0.025);
   ctx.restore();
 
-  // Indonesian Gen Z Tagline
-  const tagP = easeOutCubic(clamp01((sceneProgress - 0.12) / 0.24));
+  // Tagline
+  const tagP = easeOutCubic(clamp01((sceneProgress - 0.1) / 0.2));
   ctx.save();
   ctx.globalAlpha = tagP;
-  ctx.font = '800 30px "Poppins", "Inter", sans-serif';
+  ctx.font = '800 26px "Poppins", "Inter", sans-serif';
   ctx.fillStyle = '#FACC15';
   ctx.textAlign = 'center';
   ctx.letterSpacing = '6px';
-  ctx.fillText('MIKIR. TEBAK. HAH?!', w / 2, h * 0.47);
+  ctx.fillText('MIKIR. TEBAK. HAH?!', w / 2, h * 0.405);
   ctx.restore();
 
   // Pulsing GAS MAIN SEKARANG! pill
-  const btnP = easeOutBack(clamp01((sceneProgress - 0.2) / 0.28), 1.5);
-  const pulse = 1 + Math.sin(localSec * 7.5) * 0.028;
+  const btnP = easeOutBack(clamp01((sceneProgress - 0.15) / 0.24), 1.45);
+  const pulse = 1 + Math.sin(localSec * 8.2) * 0.032;
   ctx.save();
-  ctx.translate(w / 2, h * 0.61);
+  ctx.translate(w / 2, h * 0.505);
   ctx.scale(btnP * pulse, btnP * pulse);
-  drawBadgePill(ctx, 'GAS MAIN SEKARANG!', 0, 0, '#FACC15', '#111827', 31);
+  drawBadgePill(ctx, 'GAS MAIN SEKARANG!', 0, 0, '#FACC15', '#111827', 28);
   ctx.restore();
 
-  // Prominent Instagram Credit Badge
-  const igP = easeOutBack(clamp01((sceneProgress - 0.3) / 0.28), 1.35);
+  // Dedicated Studio Credit Panel
+  const creditP = easeOutBack(clamp01((sceneProgress - 0.24) / 0.26), 1.25);
   ctx.save();
-  ctx.globalAlpha = clamp01(igP);
-  ctx.translate(w / 2, h * 0.765);
-  ctx.scale(lerp(0.85, 1.0, igP), lerp(0.85, 1.0, igP));
-  drawInstagramCreditPill(ctx, 0, 0, OPENING_CREDIT_IG);
+  ctx.globalAlpha = clamp01(creditP);
+  ctx.translate(w / 2, h * 0.695 + (1 - clamp01(creditP)) * 26);
+  const cw = 690;
+  const ch = 160;
+  ctx.fillStyle = 'rgba(11, 17, 32, 0.84)';
+  drawRoundedRect(ctx, -cw / 2, -ch / 2, cw, ch, 28);
+  ctx.fill();
+  const cBorder = ctx.createLinearGradient(-cw / 2, -ch / 2, cw / 2, ch / 2);
+  cBorder.addColorStop(0, 'rgba(250,204,21,0.8)');
+  cBorder.addColorStop(0.5, 'rgba(255,92,138,0.8)');
+  cBorder.addColorStop(1, 'rgba(168,85,247,0.8)');
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = cBorder;
+  ctx.stroke();
+
+  ctx.font = '800 15px "Poppins", "Inter", sans-serif';
+  ctx.fillStyle = '#93C5FD';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '4px';
+  ctx.fillText(OPENING_CREDIT_ROLE, 0, -52);
+  ctx.letterSpacing = '0px';
+
+  drawInstagramCreditPill(ctx, 0, -5, OPENING_CREDIT_IG);
+
+  ctx.font = '600 16px "Inter", system-ui, sans-serif';
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillText(OPENING_CREDIT_SUB, 0, 50);
   ctx.restore();
 
-  // Compact bottom recap line
-  const statP = easeOutCubic(clamp01((sceneProgress - 0.36) / 0.24));
+  // Compact bottom recap line (clean gap above equalizer bars)
+  const statP = easeOutCubic(clamp01((sceneProgress - 0.34) / 0.22));
   ctx.save();
   ctx.globalAlpha = statP;
-  ctx.font = '600 20px "Inter", system-ui, sans-serif';
-  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '700 17px "Inter", system-ui, sans-serif';
+  ctx.fillStyle = '#E2E8F0';
   ctx.textAlign = 'center';
   ctx.fillText(
-    `${Math.floor(totalQuestionCount).toLocaleString('id-ID')}+ Soal  ·  195 Negara  ·  Mode Keluarga TV  ·  Terus Di-Update`,
+    `${Math.floor(totalQuestionCount).toLocaleString('id-ID')}+ Soal  ·  195 Negara  ·  Arcade & Playroom TV  ·  Terus Di-Update`,
     w / 2,
-    h * 0.895
+    h * 0.858
   );
   ctx.restore();
+
+  // Beat-reactive equalizer bars along the bottom
+  drawBeatBars(ctx, w, h, totalSec, clamp01((sceneProgress - 0.1) / 0.2) * 0.72);
 }
 
 export async function preloadOpeningImages(): Promise<OpeningImagesMap> {
@@ -1033,6 +1188,18 @@ export function renderOpeningFrame(
   if (state.flashAlpha > 0.01) {
     ctx.save();
     ctx.fillStyle = `rgba(255,255,255,${state.flashAlpha})`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
+  // Sleek bottom gradient timeline progress line (baked into the video!)
+  drawCinemaProgressBar(ctx, w, h, state.progress);
+
+  // Subtle smooth broadcast outro fade on the last 0.35s
+  if (state.elapsedMs > OPENING_DURATION_MS - 350) {
+    const fadeOut = clamp01((state.elapsedMs - (OPENING_DURATION_MS - 350)) / 350);
+    ctx.save();
+    ctx.fillStyle = `rgba(7, 11, 20, ${fadeOut * 0.45})`;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }

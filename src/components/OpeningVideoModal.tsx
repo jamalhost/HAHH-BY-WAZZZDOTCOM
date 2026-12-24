@@ -15,6 +15,7 @@ import {
   OPENING_CREDIT_IG_URL,
   OPENING_DURATION_MS,
   OPENING_HEIGHT,
+  OPENING_SCENE_MARKERS,
   OPENING_WIDTH,
 } from '../game/openingTimeline';
 import {
@@ -23,8 +24,8 @@ import {
   renderOpeningFrame,
 } from '../game/openingCanvas';
 
-const OPENING_MP4_URL = '/hah-opening.mp4';
-const MP4_TOTAL_SEC = 12;
+const OPENING_MP4_URL = '/hah-opening.mp4?v=15s';
+const MP4_TOTAL_SEC = 15;
 
 interface OpeningVideoModalProps {
   open: boolean;
@@ -34,14 +35,7 @@ interface OpeningVideoModalProps {
   onStartQuiz?: () => void;
 }
 
-const SCENE_MARKERS = [
-  { label: 'Intro', sec: 0 },
-  { label: 'Logo', sec: 1.9 },
-  { label: '14K+ Soal', sec: 3.7 },
-  { label: 'Party & TV', sec: 5.5 },
-  { label: 'Update', sec: 7.3 },
-  { label: 'Kredit', sec: 9.6 },
-];
+const SCENE_MARKERS = OPENING_SCENE_MARKERS;
 
 export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
   open,
@@ -242,7 +236,7 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
               HAH?!
             </span>
             <span className="text-xs sm:text-sm font-semibold text-slate-300 truncate">
-              Video Opening Resmi<span className="hidden sm:inline"> · MP4 1280×720 HD</span>
+              Video Opening Resmi<span className="hidden sm:inline"> · 15s · MP4 1280×720 HD</span>
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -403,7 +397,7 @@ export const OpeningVideoModal: React.FC<OpeningVideoModalProps> = ({
 
             <a
               href={OPENING_MP4_URL}
-              download="HAH-Opening-Video.mp4"
+              download="HAH-Opening-Video-15s.mp4"
               className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] text-xs font-extrabold px-4 py-2 cursor-pointer"
             >
               <Download className="w-4 h-4" />
