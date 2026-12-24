@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
   Check,
   Copy,
+  Gamepad2,
   Link2,
   Loader2,
   LogIn,
@@ -29,6 +30,8 @@ import {
 } from '../lib/firestoreService';
 import { searchProfiles } from '../lib/socialService';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { InviteFriendModal, type InvitableFriend } from '../components/InviteFriendModal';
+import type { InvitePresetId } from '../game/inviteHelper';
 
 interface FriendsPageProps {
   user: FirebaseUser | null;
@@ -38,6 +41,7 @@ interface FriendsPageProps {
   onViewProfile?: (uid: string) => void;
   onOpenMessage?: (target: ExtendedUserProfile) => void;
   onStartVoiceCall?: (target: { uid: string; displayName: string; avatarId: string }) => void;
+  onOpenInviteDestination?: (preset: InvitePresetId, roomCode: string) => void;
   onFriendshipsChanged?: (acceptedUids: string[]) => void;
   onShowToast?: (msg: string) => void;
 }
@@ -109,12 +113,14 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   onViewProfile,
   onOpenMessage,
   onStartVoiceCall,
+  onOpenInviteDestination,
   onFriendshipsChanged,
   onShowToast,
 }) => {
   const [friendships, setFriendships] = useState<FriendshipItem[]>([]);
   const [profilesByUid, setProfilesByUid] = useState<Record<string, ExtendedUserProfile>>({});
-  const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionNotice, setActionNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -127,61 +133,115 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const notify = useCallback(
-    (text: string, tone: 'ok' | 'err' = 'ok') => {
-      setActionNotice({ text, tone });
-      onShowToast?.(text);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteTarget, setInviteTarget] = useState<InvitableFriend | null>(null);
+
+  // Refs prevent unstable parent callback props from causing infinite reload/flicker loops.
+  const onFriendshipsChangedRef = useRef(onFriendshipsChanged);
+  const onShowToastRef = useRef(onShowToast);
+  const hasLoadedRef = useRef(false);
+  const lastLoadedUidRef = useRef<string | null>(null);
+  const lastNotifiedKeyRef = useRef<string>('');
+  const lastSyncedKeyRef = useRef<string>('');
+  const reqSeqRef = useRef(0);
+
+  onFriendshipsChangedRef.current = onFriendshipsChanged;
+  onShowToastRef.current = onShowToast;
+
+  const userUid = user?.uid || '';
+  const userEmailVerified = Boolean(user?.emailVerified);
+
+  const notify = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
+    setActionNotice({ text, tone });
+    onShowToastRef.current?.(text);
+  }, []);
+
+  const loadList = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!userUid || !isOnline) return;
+      if (!userEmailVerified) {
+        setLoadError('Email akun Google kamu belum terverifikasi. Verifikasi dulu untuk mengelola teman.');
+        setFriendships([]);
+        setInitialLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
+      const seq = ++reqSeqRef.current;
+      const isFirstLoad = !hasLoadedRef.current || lastLoadedUidRef.current !== userUid;
+
+      if (isFirstLoad && !opts?.silent) {
+        setInitialLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+      setLoadError('');
+
+      try {
+        const [list, extList] = await Promise.all([
+          fetchFriendships(userUid),
+          searchProfiles('', 80).catch(() => [] as ExtendedUserProfile[]),
+        ]);
+        if (seq !== reqSeqRef.current) return;
+
+        hasLoadedRef.current = true;
+        lastLoadedUidRef.current = userUid;
+        setFriendships(list);
+
+        if (extList.length > 0) {
+          setProfilesByUid((prev) => {
+            const next = { ...prev };
+            for (const p of extList) {
+              next[p.uid] = p;
+            }
+            return next;
+          });
+        }
+
+        const acceptedUids = list
+          .filter((f) => f.status === 'accepted')
+          .map((f) => (f.requesterUid === userUid ? f.recipientUid : f.requesterUid));
+        const key = [...acceptedUids].sort().join('|');
+        if (key !== lastNotifiedKeyRef.current) {
+          lastNotifiedKeyRef.current = key;
+          onFriendshipsChangedRef.current?.(acceptedUids);
+        }
+      } catch {
+        if (seq !== reqSeqRef.current) return;
+        setLoadError('Gagal memuat daftar teman. Coba tekan segarkan beberapa saat lagi.');
+      } finally {
+        if (seq === reqSeqRef.current) {
+          setInitialLoading(false);
+          setRefreshing(false);
+        }
+      }
     },
-    [onShowToast]
+    [userUid, userEmailVerified, isOnline]
   );
 
-  const loadList = useCallback(async () => {
-    if (!user || !isOnline) return;
-    if (!user.emailVerified) {
-      setLoadError('Email akun Google kamu belum terverifikasi. Verifikasi dulu untuk mengelola teman.');
+  // Sync current user's public profile once per meaningful change so friends can always find their code
+  useEffect(() => {
+    if (!userUid || !userEmailVerified || !isOnline) return;
+    const syncKey = `${userUid}|${progress.displayName}|${progress.avatarId}|${progress.friendCode}`;
+    if (lastSyncedKeyRef.current === syncKey) return;
+    lastSyncedKeyRef.current = syncKey;
+    syncUserAccountDocs(progress).catch(() => {});
+  }, [userUid, userEmailVerified, isOnline, progress]);
+
+  // Reset cached state when signed-out or switching accounts
+  useEffect(() => {
+    if (!userUid) {
+      hasLoadedRef.current = false;
+      lastLoadedUidRef.current = null;
+      lastNotifiedKeyRef.current = '';
       setFriendships([]);
+      setLoadError('');
+      setInitialLoading(false);
+      setRefreshing(false);
       return;
     }
-    setLoading(true);
-    setLoadError('');
-    try {
-      const [list, extList] = await Promise.all([
-        fetchFriendships(user.uid),
-        searchProfiles('', 80).catch(() => []),
-      ]);
-      setFriendships(list);
-      const map: Record<string, ExtendedUserProfile> = {};
-      for (const p of extList) {
-        map[p.uid] = p;
-      }
-      setProfilesByUid(map);
-
-      const acceptedUids = list
-        .filter((f) => f.status === 'accepted')
-        .map((f) => (f.requesterUid === user.uid ? f.recipientUid : f.requesterUid));
-      onFriendshipsChanged?.(acceptedUids);
-    } catch (err) {
-      setFriendships([]);
-      setLoadError(
-        err instanceof Error
-          ? 'Gagal memuat daftar teman. Coba tekan segarkan beberapa saat lagi.'
-          : 'Gagal memuat daftar teman.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [user, isOnline, onFriendshipsChanged]);
-
-  // Ensure current user's own public profile is synced so friends can always find their code
-  useEffect(() => {
-    if (user && user.emailVerified && isOnline) {
-      syncUserAccountDocs(progress).catch(() => {});
-    }
-  }, [user, isOnline]);
-
-  useEffect(() => {
     loadList();
-  }, [loadList]);
+  }, [userUid, loadList]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,21 +268,25 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
     setSearching(true);
     try {
       const resultsMap = new Map<string, PublicProfile>();
-      // If 6-char alphanumeric code, do exact lookup first
       if (/^[A-Z0-9]{6}$/.test(upper)) {
         const byCode = await findProfileByFriendCode(upper);
         if (byCode && byCode.uid !== user.uid) {
           resultsMap.set(byCode.uid, byCode);
         }
       }
-      // Also search by name / @username / friendCode in social profiles
       const byName = await searchProfiles(raw, 12);
-      for (const ext of byName) {
-        if (ext.uid !== user.uid) {
-          setProfilesByUid((prev) => ({ ...prev, [ext.uid]: ext }));
-          if (!resultsMap.has(ext.uid)) {
-            resultsMap.set(ext.uid, extendedToPublic(ext));
+      if (byName.length > 0) {
+        setProfilesByUid((prev) => {
+          const next = { ...prev };
+          for (const ext of byName) {
+            if (ext.uid !== user.uid) next[ext.uid] = ext;
           }
+          return next;
+        });
+      }
+      for (const ext of byName) {
+        if (ext.uid !== user.uid && !resultsMap.has(ext.uid)) {
+          resultsMap.set(ext.uid, extendedToPublic(ext));
         }
       }
 
@@ -262,7 +326,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
         notify(`Permintaan pertemanan terkirim ke ${target.displayName}!`, 'ok');
         setSearchResults((prev) => prev.filter((p) => p.uid !== target.uid));
         setSearchTerm('');
-        await loadList();
+        await loadList({ silent: true });
       } else if (status === 'already_friends') {
         notify(`Kamu sudah berteman dengan ${target.displayName}.`, 'ok');
       } else if (status === 'already_sent') {
@@ -272,7 +336,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
           `${target.displayName} sudah mengirim permintaan ke kamu. Cek bagian Permintaan Masuk di bawah!`,
           'ok'
         );
-        await loadList();
+        await loadList({ silent: true });
       } else if (status === 'self') {
         notify('Tidak bisa menambahkan akunmu sendiri.', 'err');
       }
@@ -291,7 +355,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
     try {
       await acceptFriendRequest(item.id);
       notify(`Sekarang kamu berteman dengan ${item.requesterName}!`, 'ok');
-      await loadList();
+      await loadList({ silent: true });
     } catch (err) {
       notify(
         err instanceof Error ? err.message : 'Gagal menerima permintaan pertemanan.',
@@ -308,7 +372,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
     try {
       await removeFriendship(item.id);
       notify(label, 'ok');
-      await loadList();
+      await loadList({ silent: true });
     } catch (err) {
       notify(
         err instanceof Error ? err.message : 'Gagal memperbarui daftar teman.',
@@ -346,7 +410,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
     const text = `Aku tantang kamu ngalahin skor ${score.toLocaleString('id-ID')} di HAH?! Main di sini: ${url}`;
     if (await copyTextSafe(text)) {
       setCopiedChallenge(true);
-      setTimeout(() => setCopiedChallenge(false), 2000);
+      window.setTimeout(() => setCopiedChallenge(false), 2000);
       notify('Link tantangan berhasil disalin!', 'ok');
     } else {
       notify('Gagal menyalin otomatis. Salin alamat halaman secara manual ya.', 'err');
@@ -356,23 +420,54 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   const handleCopyCode = async () => {
     if (await copyTextSafe(progress.friendCode)) {
       setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
+      window.setTimeout(() => setCopiedCode(false), 2000);
       notify('Kode teman berhasil disalin!', 'ok');
     } else {
       notify('Gagal menyalin kode teman.', 'err');
     }
   };
 
-  const incoming = friendships.filter((f) => f.status === 'pending' && f.recipientUid === user?.uid);
-  const accepted = friendships.filter((f) => f.status === 'accepted');
-  const outgoing = friendships.filter((f) => f.status === 'pending' && f.requesterUid === user?.uid);
+  const incoming = useMemo(
+    () => friendships.filter((f) => f.status === 'pending' && f.recipientUid === userUid),
+    [friendships, userUid]
+  );
+  const accepted = useMemo(
+    () => friendships.filter((f) => f.status === 'accepted'),
+    [friendships]
+  );
+  const outgoing = useMemo(
+    () => friendships.filter((f) => f.status === 'pending' && f.requesterUid === userUid),
+    [friendships, userUid]
+  );
+
+  const invitableFriends = useMemo<InvitableFriend[]>(() => {
+    return accepted.map((f) => {
+      const isReq = f.requesterUid === userUid;
+      const friendUid = isReq ? f.recipientUid : f.requesterUid;
+      const friendName = isReq ? f.recipientName : f.requesterName;
+      const friendAvatar = isReq ? f.recipientAvatar : f.requesterAvatar;
+      const ext = profilesByUid[friendUid];
+      return {
+        uid: friendUid,
+        displayName: ext?.displayName || friendName,
+        avatarId: ext?.avatarId || friendAvatar,
+        username: ext?.username,
+        isOnline: ext?.isOnline === true,
+      };
+    });
+  }, [accepted, userUid, profilesByUid]);
 
   const getRelationshipWith = (targetUid: string): 'friend' | 'outgoing' | 'incoming' | null => {
     const found = friendships.find((f) => f.participantUids.includes(targetUid));
     if (!found) return null;
     if (found.status === 'accepted') return 'friend';
-    if (found.requesterUid === user?.uid) return 'outgoing';
+    if (found.requesterUid === userUid) return 'outgoing';
     return 'incoming';
+  };
+
+  const openInviteFor = (friend: InvitableFriend | null) => {
+    setInviteTarget(friend);
+    setInviteOpen(true);
   };
 
   return (
@@ -383,19 +478,31 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             Teman & Tantangan
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            Kirim tantangan skor atau cari teman pakai kode 6 karakter, nama, atau @username.
+            Undang teman main Duel, Party, Mode Keluarga TV, Arcade, atau cari teman pakai kode 6 karakter.
           </p>
         </div>
         {user && (
-          <button
-            type="button"
-            onClick={loadList}
-            disabled={loading || !isOnline}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Segarkan
-          </button>
+          <div className="flex items-center gap-2">
+            {accepted.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openInviteFor(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#A855F7] hover:bg-purple-700 text-white border-2 border-slate-900 dark:border-slate-700 px-3.5 py-2 text-xs font-extrabold cursor-pointer"
+              >
+                <Gamepad2 className="w-3.5 h-3.5" />
+                Undang Main
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => loadList({ silent: true })}
+              disabled={refreshing || initialLoading || !isOnline}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing || initialLoading ? 'animate-spin' : ''}`} />
+              Segarkan
+            </button>
+          </div>
         )}
       </div>
 
@@ -437,14 +544,26 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             Bagikan tautan tantangan dengan rekor terbaikmu ({progress.bestScore.toLocaleString('id-ID')} poin).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleCopyChallenge}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-5 py-3 border-2 border-slate-900 hah-card-shadow-yellow hah-btn-press whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {copiedChallenge ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
-          {copiedChallenge ? 'Link Disalin!' : 'Salin Link Tantangan'}
-        </button>
+        <div className="flex flex-wrap gap-2 shrink-0">
+          {user && (
+            <button
+              type="button"
+              onClick={() => openInviteFor(null)}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white text-[#111827] font-display font-extrabold text-sm px-4 py-3 border-2 border-slate-900 cursor-pointer hover:bg-blue-50 whitespace-nowrap"
+            >
+              <Gamepad2 className="w-4 h-4" />
+              Undang Room
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopyChallenge}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-5 py-3 border-2 border-slate-900 hah-card-shadow-yellow hah-btn-press whitespace-nowrap cursor-pointer"
+          >
+            {copiedChallenge ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
+            {copiedChallenge ? 'Link Disalin!' : 'Salin Link Tantangan'}
+          </button>
+        </div>
       </section>
 
       {!user ? (
@@ -454,7 +573,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             Masuk untuk Kelola Daftar Teman
           </h2>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Daftar teman membutuhkan akun Google agar kode teman, permintaan pertemanan, chat, dan panggilan suara tersimpan aman.
+            Daftar teman membutuhkan akun Google agar kode teman, permintaan pertemanan, undangan game, chat, dan panggilan suara tersimpan aman.
           </p>
           <button
             type="button"
@@ -653,7 +772,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             <h2 className="font-display font-extrabold text-base text-slate-900 dark:text-white mb-3">
               Daftar Teman ({accepted.length})
             </h2>
-            {loading ? (
+            {initialLoading && accepted.length === 0 ? (
               <div className="py-8 flex justify-center">
                 <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
               </div>
@@ -664,7 +783,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {accepted.map((f) => {
-                  const isReq = f.requesterUid === user.uid;
+                  const isReq = f.requesterUid === userUid;
                   const friendUid = isReq ? f.recipientUid : f.requesterUid;
                   const friendName = isReq ? f.recipientName : f.requesterName;
                   const friendAvatar = isReq ? f.recipientAvatar : f.requesterAvatar;
@@ -729,26 +848,42 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-700">
-                          {onViewProfile && (
-                            <button
-                              type="button"
-                              onClick={() => onViewProfile(friendUid)}
-                              className="flex-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold py-1.5 px-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              Profil
-                            </button>
-                          )}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openInviteFor({
+                                uid: friendUid,
+                                displayName: ext?.displayName || friendName,
+                                avatarId: ext?.avatarId || friendAvatar,
+                                username: ext?.username,
+                                isOnline: isFriendOnline,
+                              })
+                            }
+                            className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#A855F7] hover:bg-purple-700 text-white text-xs font-bold py-1.5 px-2.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Gamepad2 className="w-3.5 h-3.5" />
+                            Undang
+                          </button>
                           {onOpenMessage && (
                             <button
                               type="button"
                               onClick={() =>
                                 onOpenMessage(ext || toExtendedFallback(friendUid, friendName, friendAvatar))
                               }
-                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#2563EB] text-white text-xs font-bold py-1.5 px-2 hover:bg-blue-700 cursor-pointer"
+                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#2563EB] text-white text-xs font-bold py-1.5 px-2.5 hover:bg-blue-700 cursor-pointer whitespace-nowrap"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
                               Chat
+                            </button>
+                          )}
+                          {onViewProfile && (
+                            <button
+                              type="button"
+                              onClick={() => onViewProfile(friendUid)}
+                              className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold py-1.5 px-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              Profil
                             </button>
                           )}
                           {onStartVoiceCall && (
@@ -820,6 +955,20 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
           </section>
         </>
       )}
+
+      <InviteFriendModal
+        open={inviteOpen}
+        myUid={userUid}
+        myDisplayName={progress.displayName}
+        preselectedFriend={inviteTarget}
+        knownFriends={invitableFriends}
+        onClose={() => {
+          setInviteOpen(false);
+          setInviteTarget(null);
+        }}
+        onShowToast={(msg) => notify(msg, 'ok')}
+        onOpenDestination={onOpenInviteDestination}
+      />
     </div>
   );
 };

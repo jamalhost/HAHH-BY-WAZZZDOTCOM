@@ -17,6 +17,7 @@ import {
   Swords,
   Trophy,
   Tv,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -62,6 +63,7 @@ import {
   togglePlayerReady,
 } from '../lib/multiplayerService';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { InviteFriendModal } from '../components/InviteFriendModal';
 import { RoomChatDrawer } from '../components/RoomChatDrawer';
 import { BroadcastControlsModal } from '../components/BroadcastControlsModal';
 import { fetchWordFilters } from '../lib/chatService';
@@ -141,6 +143,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatEnabled, setChatEnabled] = useState(true);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastLive, setBroadcastLive] = useState(false);
   const [broadcastConfig, setBroadcastConfig] = useState<{
@@ -1051,6 +1054,16 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
               {copiedType === 'link' ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
               {copiedType === 'link' ? 'Link Disalin!' : 'Salin Link Undang'}
             </button>
+            {user && (
+              <button
+                type="button"
+                onClick={() => setInviteOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#FF5C8A] hover:bg-pink-600 px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Undang Teman
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setChatOpen((v) => !v)}
@@ -1175,6 +1188,14 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
           chatEnabled={chatEnabled}
           wordFilters={wordFilters}
           onToggleChatEnabled={setChatEnabled}
+        />
+        <InviteFriendModal
+          open={inviteOpen}
+          myUid={user?.uid || ''}
+          myDisplayName={progress.displayName}
+          fixedPreset={room.mode === 'party' ? 'party' : 'duel'}
+          roomCode={room.code}
+          onClose={() => setInviteOpen(false)}
         />
         {broadcastSessionPayload && (
           <BroadcastControlsModal

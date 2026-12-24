@@ -17,10 +17,12 @@ import {
   Sparkles,
   Trophy,
   Tv,
+  UserPlus,
   Users,
   Wrench,
   X,
 } from 'lucide-react';
+import { InviteFriendModal } from '../components/InviteFriendModal';
 import {
   ArcadeAiDifficulty,
   ArcadeBroadcastDoc,
@@ -149,6 +151,7 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
 
   // TV Broadcast Modal
   const [tvModalOpen, setTvModalOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [tvIsPublic, setTvIsPublic] = useState(true);
   const [tvChatEnabled, setTvChatEnabled] = useState(true);
   const [tvBusy, setTvBusy] = useState(false);
@@ -1054,6 +1057,17 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
                 </button>
               )}
 
+            {user && activeMatch.status === 'waiting' && (
+              <button
+                type="button"
+                onClick={() => setInviteOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF5C8A] hover:bg-pink-600 text-white text-xs font-extrabold px-3.5 py-2 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Undang Teman
+              </button>
+            )}
+
             {game.supportsTv && (
               <button
                 type="button"
@@ -1234,12 +1248,22 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
           onlineToolbar
         )}
         {isPartyMode && activeMatch && activeMatch.status === 'waiting' ? (
-          <div className="rounded-3xl bg-slate-50 dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 p-8 text-center space-y-2">
+          <div className="rounded-3xl bg-slate-50 dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 p-8 text-center space-y-3">
             <Users className="w-8 h-8 mx-auto text-[#A855F7]" />
             <p className="font-display font-extrabold text-lg">Menunggu Host Memulai Party...</p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               Bagikan kode <strong className="font-mono text-[#2563EB]">{activeMatch.code}</strong> ke temanmu. Begitu minimal 2 pemain bergabung, host bisa menekan <strong>Mulai Party</strong>!
             </p>
+            {user && (
+              <button
+                type="button"
+                onClick={() => setInviteOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF5C8A] hover:bg-pink-600 text-white text-xs font-extrabold px-5 py-2.5 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                Undang Teman ke Party
+              </button>
+            )}
           </div>
         ) : (
           renderGame()
@@ -1491,6 +1515,16 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
             </form>
           </div>
         )}
+        <InviteFriendModal
+          open={inviteOpen}
+          myUid={user?.uid || ''}
+          myDisplayName={displayName}
+          fixedPreset="arcade"
+          roomCode={activeMatch?.code || ''}
+          labelOverride={`${selectedGame.name} (${selectedMode.toUpperCase()})`}
+          onClose={() => setInviteOpen(false)}
+          onShowToast={onShowToast}
+        />
       </div>
     );
   }

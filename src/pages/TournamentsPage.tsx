@@ -8,8 +8,10 @@ import {
   ShieldCheck,
   Swords,
   Trophy,
+  UserPlus,
   Users,
 } from 'lucide-react';
+import { InviteFriendModal } from '../components/InviteFriendModal';
 import {
   TournamentDoc,
   TournamentMatch,
@@ -56,6 +58,7 @@ export const TournamentsPage: React.FC<TournamentsPageProps> = ({
   const [matches, setMatches] = useState<TournamentMatch[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   useEffect(() => {
     return subscribeTournaments((items) => {
@@ -196,17 +199,29 @@ export const TournamentsPage: React.FC<TournamentsPageProps> = ({
                       {selected.description}
                     </p>
                   </div>
-                  {selected.status === 'registration' && (
-                    <button
-                      type="button"
-                      disabled={busy || isRegistered || participants.length >= selected.maxParticipants}
-                      onClick={handleRegister}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] font-extrabold text-sm cursor-pointer disabled:opacity-50"
-                    >
-                      {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                      {isRegistered ? 'Sudah Terdaftar' : 'Daftar Sekarang'}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {user && selected.status !== 'finished' && (
+                      <button
+                        type="button"
+                        onClick={() => setInviteOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#A855F7] hover:bg-purple-700 text-white font-bold text-xs cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        Undang Teman
+                      </button>
+                    )}
+                    {selected.status === 'registration' && (
+                      <button
+                        type="button"
+                        disabled={busy || isRegistered || participants.length >= selected.maxParticipants}
+                        onClick={handleRegister}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] font-extrabold text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                        {isRegistered ? 'Sudah Terdaftar' : 'Daftar Sekarang'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
@@ -339,6 +354,15 @@ export const TournamentsPage: React.FC<TournamentsPageProps> = ({
           )}
         </div>
       )}
+      <InviteFriendModal
+        open={inviteOpen}
+        myUid={user?.uid || ''}
+        myDisplayName={progress.displayName}
+        fixedPreset="tournament"
+        labelOverride={selected?.name || 'Turnamen HAH?!'}
+        onClose={() => setInviteOpen(false)}
+        onShowToast={(msg) => setNotice(msg)}
+      />
     </div>
   );
 };

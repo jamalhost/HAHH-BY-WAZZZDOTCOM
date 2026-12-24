@@ -23,8 +23,10 @@ import {
   isInboxItemRead,
   isInviteExpired,
   type InboxCategory,
+  type InboxInviteKind,
   type InboxItemDoc,
 } from '../game/ecosystemLogic';
+import { getInviteKindLabel } from '../game/inviteHelper';
 import {
   archiveInboxItem,
   DEFAULT_INBOX_PREFS,
@@ -44,7 +46,7 @@ interface InboxPageProps {
   items: InboxItemDoc[];
   onSignIn: () => void;
   onOpenMessages: () => void;
-  onJoinInvite: (targetCode?: string, targetRoute?: string) => void;
+  onJoinInvite: (targetCode?: string, targetRoute?: string, inviteKind?: InboxInviteKind) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -163,7 +165,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     setBusyId(item.id);
     try {
       await respondToInboxInvite(item.id, user.uid, 'accept');
-      onJoinInvite(item.targetCode, item.targetRoute);
+      onJoinInvite(item.targetCode, item.targetRoute, item.inviteKind);
     } finally {
       setBusyId('');
     }
@@ -436,7 +438,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                 ? 'Prioritas'
                                 : 'Admin'
                             : item.category === 'invite'
-                              ? `Undangan ${item.inviteKind || 'Game'}`
+                              ? `Undangan ${getInviteKindLabel(item.inviteKind)}`
                               : 'Notifikasi'}
                         </span>
                         {!read && (

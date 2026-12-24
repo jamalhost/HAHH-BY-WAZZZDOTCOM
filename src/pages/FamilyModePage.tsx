@@ -22,6 +22,7 @@ import {
   ThumbsUp,
   Trophy,
   Tv,
+  UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -72,11 +73,13 @@ import {
 } from '../lib/familyService';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { FlagIcon } from '../components/FlagIcon';
+import { InviteFriendModal } from '../components/InviteFriendModal';
 
 interface FamilyModePageProps {
   allQuestions: Question[];
   progress: PlayerProgress;
   soundEnabled: boolean;
+  userUid?: string;
   initialRoomCode?: string;
   onExit: () => void;
   onOpenWatch: (roomCode: string) => void;
@@ -116,6 +119,7 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
   allQuestions,
   progress,
   soundEnabled,
+  userUid = '',
   initialRoomCode = '',
   onExit,
   onOpenWatch,
@@ -154,6 +158,7 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
@@ -813,14 +818,25 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                   ))
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => startFamilyGame(room)}
-                disabled={sortedPlayers.length === 0}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-base px-6 py-4 cursor-pointer disabled:opacity-40"
-              >
-                <Play className="w-5 h-5 fill-current" /> Mulai Permainan Keluarga!
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => startFamilyGame(room)}
+                  disabled={sortedPlayers.length === 0}
+                  className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-base px-6 py-4 cursor-pointer disabled:opacity-40"
+                >
+                  <Play className="w-5 h-5 fill-current" /> Mulai Permainan Keluarga!
+                </button>
+                {userUid && (
+                  <button
+                    type="button"
+                    onClick={() => setInviteOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#A855F7] hover:bg-purple-600 text-white font-display font-extrabold text-sm px-5 py-4 cursor-pointer"
+                  >
+                    <UserPlus className="w-5 h-5" /> Undang Teman
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1074,6 +1090,15 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
             </button>
           </div>
         )}
+        <InviteFriendModal
+          open={inviteOpen}
+          myUid={userUid}
+          myDisplayName={progress.displayName}
+          fixedPreset="family"
+          roomCode={room.code}
+          labelOverride={room.title}
+          onClose={() => setInviteOpen(false)}
+        />
       </div>
     );
   }

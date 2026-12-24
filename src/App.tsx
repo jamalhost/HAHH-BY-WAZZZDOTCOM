@@ -128,6 +128,7 @@ import { ArcadeJoinPage } from './pages/ArcadeJoinPage';
 import { sendGameInviteInbox, subscribeMyInboxItems } from './lib/inboxService';
 import { subscribeMyConversations } from './lib/chatService';
 import { countUnreadInbox, type InboxItemDoc } from './game/ecosystemLogic';
+import { resolveInviteDestination, type InvitePresetId } from './game/inviteHelper';
 import type { PlayroomConnectionMode, PlayroomGameId } from './playroom/types/playroom';
 
 interface ActiveSession {
@@ -212,6 +213,14 @@ export default function App() {
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 3200);
+  }, []);
+
+  const handleFriendshipsChanged = useCallback((acceptedUids: string[]) => {
+    setFriendUids((prev) => {
+      const prevKey = [...prev].sort().join('|');
+      const nextKey = [...acceptedUids].sort().join('|');
+      return prevKey === nextKey ? prev : acceptedUids;
+    });
   }, []);
 
   // Apply theme, persist settings, and sync background music
@@ -689,7 +698,9 @@ export default function App() {
     const roomParam = params.get('room');
     if (roomParam) {
       const cleanCode = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-      if (cleanCode.length === 6) {
+      if (cleanCode.length >= 4) {
+        const modeParam = params.get('mode');
+        setMultiplayerMode(modeParam === 'party' ? 'party' : 'duel');
         setInviteRoomCode(cleanCode);
         setRoute('multiplayer');
         return;
@@ -1471,6 +1482,7 @@ export default function App() {
             allQuestions={allQuestions}
             progress={progress}
             soundEnabled={settings.soundEnabled}
+            userUid={user?.uid || ''}
             initialRoomCode={familyRoomCode}
             onExit={() => handleNavigate('modes')}
             onOpenWatch={openWatch}
@@ -1528,19 +1540,36 @@ export default function App() {
             items={inboxItems}
             onSignIn={handleSignIn}
             onOpenMessages={() => handleNavigate('messages')}
-            onJoinInvite={(targetCode, targetRoute) => {
-              if (targetRoute?.startsWith('/playroom/controller/')) {
-                const code = targetRoute.split('/').pop() || targetCode || '';
-                openPlayroomController(code, false);
+            onJoinInvite={(targetCode, targetRoute, inviteKind) => {
+              const dest = resolveInviteDestination({ inviteKind, targetCode, targetRoute });
+              if (dest.dest === 'playroom_controller') {
+                openPlayroomController(dest.code, false);
                 return;
               }
-              if (targetRoute === '/tournaments') {
+              if (dest.dest === 'family') {
+                openFamily(dest.code);
+                return;
+              }
+              if (dest.dest === 'tournaments') {
                 handleNavigate('tournaments');
                 return;
               }
-              if (targetCode) {
-                setInviteRoomCode(targetCode);
-                setMultiplayerMode('duel');
+              if (dest.dest === 'arcade_join') {
+                setJoinRoomCode(dest.code);
+                setJoinMatchCode('');
+                setJoinQrToken('');
+                setRoute('arcade_join');
+                window.history.pushState(
+                  {},
+                  '',
+                  dest.code ? `/arcade/join?room=${dest.code}` : '/arcade/join'
+                );
+                window.scrollTo({ top: 0, behavior: 'auto' });
+                return;
+              }
+              if (dest.dest === 'multiplayer') {
+                setInviteRoomCode(dest.code);
+                setMultiplayerMode(dest.mode);
                 handleNavigate('multiplayer');
                 return;
               }
@@ -1775,7 +1804,24 @@ export default function App() {
             onStartVoiceCall={(target) => {
               handleStartPrivateCall(target.uid, target.displayName, target.avatarId);
             }}
-            onFriendshipsChanged={(acceptedUids) => setFriendUids(acceptedUids)}
+            onOpenInviteDestination={(preset: InvitePresetId, code: string) => {
+              if (preset === 'family') {
+                openFamily(code);
+              } else if (preset === 'party') {
+                setInviteRoomCode(code);
+                setMultiplayerMode('party');
+                handleNavigate('multiplayer');
+              } else if (preset === 'duel') {
+                setInviteRoomCode(code);
+                setMultiplayerMode('duel');
+                handleNavigate('multiplayer');
+              } else if (preset === 'tournament') {
+                handleNavigate('tournaments');
+              } else {
+                handleNavigate('arcade');
+              }
+            }}
+            onFriendshipsChanged={handleFriendshipsChanged}
             onShowToast={showToast}
           />
         )}
