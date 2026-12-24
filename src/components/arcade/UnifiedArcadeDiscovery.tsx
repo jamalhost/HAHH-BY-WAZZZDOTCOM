@@ -27,6 +27,7 @@ import type { PlayroomGameId, PlayroomRoomSummary } from '../../playroom/types/p
 import type { ArcadeGameId } from '../../types/arcade';
 import type { FeatureLockConfig } from '../../types/adminControl';
 import { QrShareModal } from '../QrShareModal';
+import { buildPlayroomApiUrl } from '../../playroom/network/playroomClient';
 
 interface UnifiedArcadeDiscoveryProps {
   arcadeGameLocks?: Record<string, FeatureLockConfig>;
@@ -56,7 +57,7 @@ export const UnifiedArcadeDiscovery: React.FC<UnifiedArcadeDiscoveryProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/playroom/rooms')
+    fetch(buildPlayroomApiUrl('/api/playroom/rooms'))
       .then((r) => (r.ok ? r.json() : { rooms: [] }))
       .then((data: { rooms?: PlayroomRoomSummary[] }) => {
         if (active && Array.isArray(data.rooms)) setActiveRooms(data.rooms.slice(0, 6));

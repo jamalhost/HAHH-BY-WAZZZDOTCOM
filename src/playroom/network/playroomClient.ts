@@ -64,7 +64,17 @@ export function getPreferredServerUrl(): string {
   } catch {
     // ignore
   }
+  const envUrl = String(import.meta.env.VITE_PLAYROOM_SERVER_URL || '').trim();
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    return envUrl.replace(/\/+$/, '');
+  }
   return '';
+}
+
+export function buildPlayroomApiUrl(apiPath: string, overrideBaseUrl?: string): string {
+  const base = (overrideBaseUrl ?? getPreferredServerUrl()).replace(/\/+$/, '');
+  const cleanPath = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
+  return `${base}${cleanPath}`;
 }
 
 export function setPreferredServerUrl(url: string): void {
@@ -72,7 +82,7 @@ export function setPreferredServerUrl(url: string): void {
     const clean = url.trim().replace(/\/+$/, '');
     if (!clean) {
       window.localStorage.removeItem('hah_playroom_server_url');
-    } else {
+    } else if (/^https?:\/\//i.test(clean)) {
       window.localStorage.setItem('hah_playroom_server_url', clean);
     }
   } catch {
@@ -351,7 +361,7 @@ export class PlayroomSocketClient {
 }
 
 export async function fetchPlayroomNetworkInfo(
-  baseUrl = ''
+  baseUrl?: string
 ): Promise<{
   ok: boolean;
   port: number;
@@ -363,8 +373,9 @@ export async function fetchPlayroomNetworkInfo(
   environment: 'local' | 'cloud';
 } | null> {
   try {
-    const clean = baseUrl.replace(/\/+$/, '');
-    const res = await fetch(`${clean}/api/playroom/network-info`, { cache: 'no-store' });
+    const res = await fetch(buildPlayroomApiUrl('/api/playroom/network-info', baseUrl), {
+      cache: 'no-store',
+    });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -373,11 +384,12 @@ export async function fetchPlayroomNetworkInfo(
 }
 
 export async function fetchPublicPlayroomList(
-  baseUrl = ''
+  baseUrl?: string
 ): Promise<PlayroomRoomSummary[]> {
   try {
-    const clean = baseUrl.replace(/\/+$/, '');
-    const res = await fetch(`${clean}/api/playroom/rooms`, { cache: 'no-store' });
+    const res = await fetch(buildPlayroomApiUrl('/api/playroom/rooms', baseUrl), {
+      cache: 'no-store',
+    });
     if (!res.ok) return [];
     const data = (await res.json()) as { rooms?: PlayroomRoomSummary[] };
     return Array.isArray(data.rooms) ? data.rooms : [];

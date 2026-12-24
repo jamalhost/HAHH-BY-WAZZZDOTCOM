@@ -88,10 +88,68 @@ function loadFirebaseWebApiKey(): string {
 
 const FIREBASE_WEB_API_KEY = loadFirebaseWebApiKey();
 
+function timingSafeEqualString(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function parseAllowedOrigins(): Set<string> {
+  const set = new Set<string>();
+  const rawList = [
+    process.env.APP_URL || '',
+    ...(process.env.PLAYROOM_ALLOWED_ORIGINS || '').split(','),
+  ];
+  for (const item of rawList) {
+    const clean = item.trim().replace(/\/+$/, '');
+    if (!clean) continue;
+    try {
+      const u = new URL(clean);
+      set.add(`${u.protocol}//${u.host}`);
+    } catch {
+      // ignore malformed origin
+    }
+  }
+  return set;
+}
+
+const ALLOWED_ORIGINS = parseAllowedOrigins();
+
+function isPrivateLanHost(hostname: string): boolean {
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  const m172 = hostname.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m172) {
+    const second = Number(m172[1]);
+    return second >= 16 && second <= 31;
+  }
+  return false;
+}
+
+function isAllowedOrigin(origin: string | undefined, requestHost?: string): boolean {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (ALLOWED_ORIGINS.has(normalized)) return true;
+  try {
+    const parsed = new URL(normalized);
+    if (requestHost && parsed.host === requestHost) return true;
+    if (isPrivateLanHost(parsed.hostname)) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+const ROOM_RESULTS_TTL_MS = 30 * 60 * 1000;
+const ROOM_EMPTY_TTL_MS = 10 * 60 * 1000;
+const ROOM_CLEANUP_INTERVAL_MS = 30 * 1000;
+
 async function verifyAdminIdToken(rawToken?: string): Promise<boolean> {
   const token = (rawToken || '').trim();
   if (!token) return false;
-  if (process.env.PLAYROOM_ADMIN_TOKEN && token === process.env.PLAYROOM_ADMIN_TOKEN) {
+  const configuredToken = (process.env.PLAYROOM_ADMIN_TOKEN || '').trim();
+  if (configuredToken && timingSafeEqualString(token, configuredToken)) {
     return true;
   }
   if (!FIREBASE_WEB_API_KEY) return false;
@@ -274,22 +332,97 @@ function finishMatch(io: SocketIOServer, room: ServerRoom) {
 function cleanupRoomIfEmpty(io: SocketIOServer, room: ServerRoom) {
   const anyConnectedPlayer = room.players.some((p) => p.connected);
   if (!anyConnectedPlayer && room.tvSocketIds.size === 0 && room.spectators.size === 0) {
-    roomsById.delete(room.roomId);
-    roomIdByCode.delete(room.code);
-    emitDirectory(io);
+    destroyRoom(io, room, 'Semua pemain dan layar TV telah keluar.');
   }
+}
+
+function pruneRoomRateLimits(room: ServerRoom) {
+  const validKeys = new Set<string>();
+  for (const p of room.players) {
+    validKeys.add(p.id);
+    validKeys.add(`chat_${p.id}`);
+  }
+  for (const s of room.spectators.values()) {
+    validKeys.add(`chat_${s.id}`);
+  }
+  for (const sid of room.tvSocketIds) {
+    validKeys.add(`chat_tv_${sid}`);
+  }
+  for (const key of room.rateLimitMap.keys()) {
+    if (!validKeys.has(key)) {
+      room.rateLimitMap.delete(key);
+    }
+  }
+}
+
+function destroyRoom(io: SocketIOServer, room: ServerRoom, reason: string) {
+  io.to(room.roomId).emit('room:closed', { reason });
+  const socketIds = new Set<string>();
+  for (const p of room.players) {
+    if (p.socketId) socketIds.add(p.socketId);
+  }
+  for (const sid of room.tvSocketIds) socketIds.add(sid);
+  for (const sid of room.spectators.keys()) socketIds.add(sid);
+  for (const sid of socketIds) {
+    const meta = socketMeta.get(sid);
+    if (meta?.roomId === room.roomId) {
+      socketMeta.delete(sid);
+    }
+    io.sockets.sockets.get(sid)?.leave(room.roomId);
+  }
+  room.tvSocketIds.clear();
+  room.spectators.clear();
+  room.rateLimitMap.clear();
+  room.playerTokens.clear();
+  roomsById.delete(room.roomId);
+  roomIdByCode.delete(room.code);
+  emitDirectory(io);
 }
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+  app.use('/api', (req, res, next) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (origin && isAllowedOrigin(origin, req.headers.host)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   const httpServer = http.createServer(app);
   const io = new SocketIOServer(httpServer, {
     path: '/socket.io',
     cors: {
-      origin: true,
+      origin: (origin, callback) => {
+        if (isAllowedOrigin(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error('Origin tidak diizinkan untuk Playroom.'));
+        }
+      },
       credentials: true,
+    },
+    allowRequest: (req, callback) => {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      if (isAllowedOrigin(origin, req.headers.host)) {
+        callback(null, true);
+      } else {
+        callback('Origin tidak diizinkan', false);
+      }
     },
     transports: ['websocket', 'polling'],
     pingInterval: 10000,
@@ -362,24 +495,50 @@ async function startServer() {
   // Authoritative 20Hz game simulation loop
   const TICK_MS = 50;
   let lastTick = Date.now();
-  setInterval(() => {
+  let lastCleanupMs = Date.now();
+  const tickTimer = setInterval(() => {
     const now = Date.now();
     const dtSec = Math.min(0.15, (now - lastTick) / 1000);
     lastTick = now;
+    const runPeriodicCleanup = now - lastCleanupMs >= ROOM_CLEANUP_INTERVAL_MS;
+    if (runPeriodicCleanup) lastCleanupMs = now;
 
-    for (const room of roomsById.values()) {
+    for (const room of Array.from(roomsById.values())) {
+      if (runPeriodicCleanup) {
+        const hasAnyConnected =
+          room.players.some((p) => p.connected) ||
+          room.tvSocketIds.size > 0 ||
+          room.spectators.size > 0;
+        if (room.phase === 'results' && now - room.updatedAtMs > ROOM_RESULTS_TTL_MS) {
+          destroyRoom(io, room, 'Room otomatis ditutup setelah sesi selesai.');
+          continue;
+        }
+        if (!hasAnyConnected && now - room.updatedAtMs > ROOM_EMPTY_TTL_MS) {
+          destroyRoom(io, room, 'Room kosong telah dibersihkan.');
+          continue;
+        }
+        pruneRoomRateLimits(room);
+      }
+
       // Remove disconnected players after reconnect grace period
       let membershipChanged = false;
+      const removedIds: string[] = [];
       const survivors = room.players.filter((p) => {
         if (p.connected || !p.disconnectedAtMs) return true;
         if (now - p.disconnectedAtMs > PLAYROOM_RECONNECT_GRACE_MS) {
           membershipChanged = true;
+          removedIds.push(p.id);
           return false;
         }
         return true;
       });
       if (membershipChanged) {
         room.players = survivors;
+        for (const id of removedIds) {
+          room.playerTokens.delete(id);
+          room.rateLimitMap.delete(id);
+          room.rateLimitMap.delete(`chat_${id}`);
+        }
         if (!room.players.some((p) => p.id === room.hostId)) {
           const nextHost = selectNextHostId(room.players, room.hostId);
           room.hostId = nextHost || '';
@@ -763,7 +922,14 @@ async function startServer() {
       if (!target || target.id === room.hostId) return;
       room.players = room.players.filter((p) => p.id !== target.id);
       room.playerTokens.delete(target.id);
+      room.rateLimitMap.delete(target.id);
+      room.rateLimitMap.delete(`chat_${target.id}`);
+      const targetSocket = io.sockets.sockets.get(target.socketId);
       io.to(target.socketId).emit('room:kicked', { reason: 'Dikeluarkan oleh host room.' });
+      if (socketMeta.get(target.socketId)?.roomId === room.roomId) {
+        socketMeta.delete(target.socketId);
+      }
+      targetSocket?.leave(room.roomId);
       emitRoomState(io, room);
       emitDirectory(io);
     });
@@ -888,14 +1054,18 @@ async function startServer() {
         playerId: player.id,
       };
 
-      // Reject duplicate/out-of-order seq for discrete actions
-      if (typeof safeInput.seq === 'number' && safeInput.seq <= player.lastInputSeq) return;
+      // Reject duplicate/out-of-order/non-finite seq for discrete actions
+      const rawSeq = safeInput.seq;
+      const hasValidSeq = typeof rawSeq === 'number' && Number.isFinite(rawSeq) && rawSeq > 0;
+      if (typeof rawSeq === 'number' && (!Number.isFinite(rawSeq) || rawSeq <= player.lastInputSeq)) {
+        return;
+      }
       const now = Date.now();
       const hist = room.rateLimitMap.get(player.id) || [];
       const gate = isInputRateAllowed(hist, now, 35);
       if (!gate.allowed) return;
       room.rateLimitMap.set(player.id, gate.nextTimestamps);
-      player.lastInputSeq = Number(safeInput.seq) || player.lastInputSeq + 1;
+      player.lastInputSeq = hasValidSeq ? rawSeq : player.lastInputSeq + 1;
 
       applyPlayroomInput(room.activeGame, safeInput, room.players);
       flushPrivatePrompts(io, room);
@@ -917,10 +1087,7 @@ async function startServer() {
       if (!room) return;
       const isAuthorized = meta.role === 'tv' || room.hostId === meta.playerId;
       if (!isAuthorized) return;
-      io.to(room.roomId).emit('room:closed', { reason: 'Room ditutup oleh host.' });
-      roomsById.delete(room.roomId);
-      roomIdByCode.delete(room.code);
-      emitDirectory(io);
+      destroyRoom(io, room, 'Room ditutup oleh host.');
     });
 
     socket.on(
@@ -939,10 +1106,7 @@ async function startServer() {
           ack?.({ ok: false, error: 'Room tidak ditemukan.' });
           return;
         }
-        io.to(room.roomId).emit('room:closed', { reason: 'Room ditutup oleh administrator.' });
-        roomsById.delete(room.roomId);
-        roomIdByCode.delete(room.code);
-        emitDirectory(io);
+        destroyRoom(io, room, 'Room ditutup oleh administrator.');
         ack?.({ ok: true });
       }
     );
@@ -969,13 +1133,15 @@ async function startServer() {
         if (explicit) {
           room.players = room.players.filter((x) => x.id !== p.id);
           room.playerTokens.delete(p.id);
+          room.rateLimitMap.delete(p.id);
+          room.rateLimitMap.delete(`chat_${p.id}`);
           if (room.hostId === p.id) {
             const nextHost = selectNextHostId(room.players, p.id);
             room.hostId = nextHost || '';
             for (const x of room.players) x.isHost = x.id === room.hostId;
           }
-        } else {
-          // Keep slot & score for reconnection grace window!
+        } else if (p.socketId === socket.id) {
+          // Keep slot & score for reconnection grace window (ignore stale socket disconnect)
           p.connected = false;
           p.disconnectedAtMs = Date.now();
         }
@@ -986,6 +1152,11 @@ async function startServer() {
     emitDirectory(ioInstance);
     cleanupRoomIfEmpty(ioInstance, room);
   }
+
+  // Return JSON 404 for unknown API endpoints instead of HTML SPA fallback
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'Endpoint API tidak ditemukan.' });
+  });
 
   // Mount Vite middlewares in dev, serve static dist in production
   if (!isProd) {
@@ -1004,6 +1175,16 @@ async function startServer() {
       });
     }
   }
+
+  const shutdown = () => {
+    clearInterval(tickTimer);
+    io.close(() => {
+      httpServer.close(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     const lans = getLanUrls(PORT);

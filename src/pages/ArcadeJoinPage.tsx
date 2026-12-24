@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Gamepad2, Loader2, ShieldAlert, Tv } from 'lucide-react';
 import { verifyQrTokenRemote } from '../lib/qrService';
 import { sanitizeQrTarget } from '../game/ecosystemLogic';
+import { buildPlayroomApiUrl } from '../playroom/network/playroomClient';
 
 interface ArcadeJoinPageProps {
   roomCode?: string;
@@ -25,27 +26,35 @@ export const ArcadeJoinPage: React.FC<ArcadeJoinPageProps> = ({
   const [error, setError] = useState('');
   const [previewLabel, setPreviewLabel] = useState('');
   const [roomAvailable, setRoomAvailable] = useState<boolean | null>(null);
+  const [resolvedKind, setResolvedKind] = useState<'room' | 'match'>(matchCode ? 'match' : 'room');
 
   useEffect(() => {
     let active = true;
     const run = async () => {
+      let target = sanitizeQrTarget(roomCode || matchCode).toUpperCase();
       if (qrToken) {
         setVerifying(true);
         const kind = matchCode ? 'match' : 'room';
+        setResolvedKind(kind);
         const res = await verifyQrTokenRemote(kind, qrToken);
         if (!active) return;
         if (!res.valid) {
           setError(res.reason || 'Kode QR tidak valid.');
         } else if (res.token) {
           setPreviewLabel(res.token.displayLabel);
-          setCodeInput(res.token.targetId.toUpperCase());
+          target = sanitizeQrTarget(res.token.targetId).toUpperCase();
+          setCodeInput(target);
+          setResolvedKind(res.token.kind === 'match' ? 'match' : 'room');
         }
         setVerifying(false);
+      } else {
+        setResolvedKind(matchCode ? 'match' : 'room');
       }
-      const target = sanitizeQrTarget(roomCode || matchCode).toUpperCase();
       if (target) {
         try {
-          const resp = await fetch(`/api/playroom/rooms/${encodeURIComponent(target)}`);
+          const resp = await fetch(
+            buildPlayroomApiUrl(`/api/playroom/rooms/${encodeURIComponent(target)}`)
+          );
           if (!active) return;
           if (resp.ok) {
             const data = (await resp.json()) as { room?: { name?: string; playerCount?: number; maxPlayers?: number } };
@@ -57,7 +66,7 @@ export const ArcadeJoinPage: React.FC<ArcadeJoinPageProps> = ({
             setRoomAvailable(false);
           }
         } catch {
-          if (active) setRoomAvailable(false);
+          if (active) setRoomAvailable(null);
         }
       }
     };
@@ -73,7 +82,7 @@ export const ArcadeJoinPage: React.FC<ArcadeJoinPageProps> = ({
       setError('Masukkan kode room yang valid (minimal 4 karakter).');
       return;
     }
-    if (roomAvailable || (!matchCode && !qrToken)) {
+    if (roomAvailable === true || (resolvedKind !== 'match' && !matchCode)) {
       onJoinPlayroom(clean);
     } else {
       onJoinArcadeMatch(clean);

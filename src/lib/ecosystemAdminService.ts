@@ -19,6 +19,7 @@ import {
   type CmsVersionSnapshot,
   type ExtendedAdminRole,
 } from '../game/ecosystemLogic';
+import { buildPlayroomApiUrl } from '../playroom/network/playroomClient';
 
 export interface AdminRoleAssignmentDoc {
   uid: string;
@@ -187,7 +188,9 @@ export interface SystemHealthStatus {
 
 export async function fetchSystemHealth(): Promise<SystemHealthStatus> {
   try {
-    const resp = await fetch('/api/playroom/network-info');
+    const resp = await fetch(buildPlayroomApiUrl('/api/playroom/network-info'), {
+      cache: 'no-store',
+    });
     if (!resp.ok) throw new Error('bad status');
     const data = (await resp.json()) as {
       ok?: boolean;

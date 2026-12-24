@@ -99,37 +99,121 @@ import { VoicePanel } from './components/VoicePanel';
 import { getAutoplayIntroPreference } from './game/openingTimeline';
 import { HomePage } from './pages/HomePage';
 import { ModesPage } from './pages/ModesPage';
-import { WorldChallengePage } from './pages/WorldChallengePage';
-import { BookmarksPage } from './pages/BookmarksPage';
-import { HelpFeedbackPage } from './pages/HelpFeedbackPage';
 import { QuizPlayPage } from './pages/QuizPlayPage';
 import { ResultsPage } from './pages/ResultsPage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { PublicProfileModal } from './pages/PublicProfileModal';
-import { FriendsPage } from './pages/FriendsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { MultiplayerPage } from './pages/MultiplayerPage';
-import { CommunityPage } from './pages/CommunityPage';
-import { MessagesPage } from './pages/MessagesPage';
-import { TournamentsPage } from './pages/TournamentsPage';
-import { WatchBroadcastPage } from './pages/WatchBroadcastPage';
-import { FamilyModePage } from './pages/FamilyModePage';
-import { ArcadeHubPage } from './pages/ArcadeHubPage';
-import { ArcadeTvPage } from './pages/ArcadeTvPage';
-import { PlayroomDashboardPage } from './playroom/pages/PlayroomDashboardPage';
-import { PlayroomTvPage } from './playroom/pages/PlayroomTvPage';
-import { PlayroomControllerPage } from './playroom/pages/PlayroomControllerPage';
-import { InboxPage } from './pages/InboxPage';
-import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
-import { PublicProfilePage } from './pages/PublicProfilePage';
-import { ArcadeJoinPage } from './pages/ArcadeJoinPage';
 import { sendGameInviteInbox, subscribeMyInboxItems } from './lib/inboxService';
 import { subscribeMyConversations } from './lib/chatService';
 import { countUnreadInbox, type InboxItemDoc } from './game/ecosystemLogic';
 import { resolveInviteDestination, type InvitePresetId } from './game/inviteHelper';
 import type { PlayroomConnectionMode, PlayroomGameId } from './playroom/types/playroom';
+
+const WorldChallengePage = React.lazy(() =>
+  import('./pages/WorldChallengePage').then((m) => ({ default: m.WorldChallengePage }))
+);
+const BookmarksPage = React.lazy(() =>
+  import('./pages/BookmarksPage').then((m) => ({ default: m.BookmarksPage }))
+);
+const HelpFeedbackPage = React.lazy(() =>
+  import('./pages/HelpFeedbackPage').then((m) => ({ default: m.HelpFeedbackPage }))
+);
+const LeaderboardPage = React.lazy(() =>
+  import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage }))
+);
+const ProfilePage = React.lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
+);
+const PublicProfileModal = React.lazy(() =>
+  import('./pages/PublicProfileModal').then((m) => ({ default: m.PublicProfileModal }))
+);
+const FriendsPage = React.lazy(() =>
+  import('./pages/FriendsPage').then((m) => ({ default: m.FriendsPage }))
+);
+const SettingsPage = React.lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const AdminDashboardPage = React.lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const MultiplayerPage = React.lazy(() =>
+  import('./pages/MultiplayerPage').then((m) => ({ default: m.MultiplayerPage }))
+);
+const CommunityPage = React.lazy(() =>
+  import('./pages/CommunityPage').then((m) => ({ default: m.CommunityPage }))
+);
+const MessagesPage = React.lazy(() =>
+  import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage }))
+);
+const TournamentsPage = React.lazy(() =>
+  import('./pages/TournamentsPage').then((m) => ({ default: m.TournamentsPage }))
+);
+const WatchBroadcastPage = React.lazy(() =>
+  import('./pages/WatchBroadcastPage').then((m) => ({ default: m.WatchBroadcastPage }))
+);
+const FamilyModePage = React.lazy(() =>
+  import('./pages/FamilyModePage').then((m) => ({ default: m.FamilyModePage }))
+);
+const ArcadeHubPage = React.lazy(() =>
+  import('./pages/ArcadeHubPage').then((m) => ({ default: m.ArcadeHubPage }))
+);
+const ArcadeTvPage = React.lazy(() =>
+  import('./pages/ArcadeTvPage').then((m) => ({ default: m.ArcadeTvPage }))
+);
+const PlayroomDashboardPage = React.lazy(() =>
+  import('./playroom/pages/PlayroomDashboardPage').then((m) => ({
+    default: m.PlayroomDashboardPage,
+  }))
+);
+const PlayroomTvPage = React.lazy(() =>
+  import('./playroom/pages/PlayroomTvPage').then((m) => ({ default: m.PlayroomTvPage }))
+);
+const PlayroomControllerPage = React.lazy(() =>
+  import('./playroom/pages/PlayroomControllerPage').then((m) => ({
+    default: m.PlayroomControllerPage,
+  }))
+);
+const InboxPage = React.lazy(() =>
+  import('./pages/InboxPage').then((m) => ({ default: m.InboxPage }))
+);
+const ProfileSettingsPage = React.lazy(() =>
+  import('./pages/ProfileSettingsPage').then((m) => ({ default: m.ProfileSettingsPage }))
+);
+const PublicProfilePage = React.lazy(() =>
+  import('./pages/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }))
+);
+const ArcadeJoinPage = React.lazy(() =>
+  import('./pages/ArcadeJoinPage').then((m) => ({ default: m.ArcadeJoinPage }))
+);
+
+const ROUTE_TO_PATH: Partial<Record<PageRoute, string>> = {
+  home: '/',
+  modes: '/modes',
+  world: '/world',
+  bookmarks: '/bookmarks',
+  help: '/help',
+  leaderboard: '/leaderboard',
+  friends: '/friends',
+  tournaments: '/tournaments',
+  community: '/community',
+  messages: '/messages',
+  settings: '/settings',
+  profile: '/profile',
+  profile_settings: '/settings/profile',
+  inbox: '/inbox',
+  admin: '/admin',
+  arcade: '/arcade',
+  arcade_join: '/arcade/join',
+  playroom: '/playroom',
+  family: '/family',
+};
+
+const RouteFallback: React.FC = () => (
+  <div className="min-h-[40vh] flex flex-col items-center justify-center gap-3 text-center px-4">
+    <div className="w-10 h-10 rounded-full border-4 border-[#2563EB] border-t-[#FACC15] animate-spin" />
+    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+      Memuat halaman HAH?!...
+    </p>
+  </div>
+);
 
 interface ActiveSession {
   key: number;
@@ -668,6 +752,62 @@ export default function App() {
       setRoute('family');
       return true;
     }
+    if (/^\/friends\/?$/i.test(path)) {
+      setRoute('friends');
+      return true;
+    }
+    if (/^\/tournaments\/?$/i.test(path)) {
+      setRoute('tournaments');
+      return true;
+    }
+    if (/^\/leaderboard\/?$/i.test(path)) {
+      setRoute('leaderboard');
+      return true;
+    }
+    if (/^\/community\/?$/i.test(path)) {
+      setRoute('community');
+      return true;
+    }
+    if (/^\/messages\/?$/i.test(path)) {
+      setRoute('messages');
+      return true;
+    }
+    if (/^\/settings\/?$/i.test(path)) {
+      setRoute('settings');
+      return true;
+    }
+    if (/^\/profile\/?$/i.test(path)) {
+      setRoute('profile');
+      return true;
+    }
+    if (/^\/world\/?$/i.test(path)) {
+      setRoute('world');
+      return true;
+    }
+    if (/^\/modes\/?$/i.test(path)) {
+      setRoute('modes');
+      return true;
+    }
+    if (/^\/bookmarks\/?$/i.test(path)) {
+      setRoute('bookmarks');
+      return true;
+    }
+    if (/^\/help\/?$/i.test(path)) {
+      setRoute('help');
+      return true;
+    }
+    const mpMatch = path.match(/^\/multiplayer(?:\/(duel|party))?\/?$/i);
+    if (mpMatch) {
+      const modeParam = (mpMatch[1] || params.get('mode') || '').toLowerCase();
+      setMultiplayerMode(modeParam === 'party' ? 'party' : 'duel');
+      const roomParam = params.get('room');
+      if (roomParam) {
+        const cleanCode = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+        if (cleanCode.length >= 4) setInviteRoomCode(cleanCode);
+      }
+      setRoute('multiplayer');
+      return true;
+    }
     const watchParam = params.get('watch');
     if (watchParam) {
       const clean = watchParam.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
@@ -726,21 +866,7 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      if (
-        !syncRouteFromLocation() &&
-        (route === 'watch' ||
-          route === 'family' ||
-          route === 'arcade' ||
-          route === 'tv' ||
-          route === 'playroom' ||
-          route === 'playroom_tv' ||
-          route === 'playroom_controller' ||
-          route === 'inbox' ||
-          route === 'profile_public' ||
-          route === 'profile_settings' ||
-          route === 'arcade_join' ||
-          route === 'admin')
-      ) {
+      if (!syncRouteFromLocation() && route !== 'play' && route !== 'results') {
         setRoute('home');
       }
     };
@@ -1140,36 +1266,22 @@ export default function App() {
 
   const handleNavigate = (nextRoute: PageRoute) => {
     playClickSound(settings.soundEnabled);
-    if (nextRoute === 'arcade' && window.location.pathname !== '/arcade') {
-      window.history.pushState({}, '', '/arcade');
-    } else if (nextRoute === 'admin' && window.location.pathname !== '/admin') {
-      window.history.pushState({}, '', '/admin');
-    } else if (nextRoute === 'inbox' && window.location.pathname !== '/inbox') {
-      window.history.pushState({}, '', '/inbox');
-    } else if (nextRoute === 'profile_settings' && window.location.pathname !== '/settings/profile') {
-      window.history.pushState({}, '', '/settings/profile');
-    } else if (nextRoute === 'arcade_join' && window.location.pathname !== '/arcade/join') {
-      window.history.pushState({}, '', '/arcade/join');
-    } else if (nextRoute === 'playroom' && window.location.pathname !== '/playroom') {
-      window.history.pushState({}, '', '/playroom');
-    } else if (nextRoute === 'tv') {
+    if (nextRoute === 'tv') {
       openTv('');
       return;
-    } else if (
-      (route === 'watch' && nextRoute !== 'watch' && window.location.pathname.startsWith('/watch')) ||
-      (route === 'family' && nextRoute !== 'family' && window.location.pathname.startsWith('/family')) ||
-      (route === 'arcade' && nextRoute !== 'arcade' && window.location.pathname.startsWith('/arcade')) ||
-      (route === 'admin' && nextRoute !== 'admin' && window.location.pathname.startsWith('/admin')) ||
-      (route === 'arcade_join' && nextRoute !== 'arcade_join' && window.location.pathname.startsWith('/arcade')) ||
-      (route === 'inbox' && nextRoute !== 'inbox' && window.location.pathname.startsWith('/inbox')) ||
-      (route === 'profile_settings' && nextRoute !== 'profile_settings' && window.location.pathname.startsWith('/settings/profile')) ||
-      (route === 'profile_public' && nextRoute !== 'profile_public' && window.location.pathname.startsWith('/profile/')) ||
-      (route === 'playroom' && nextRoute !== 'playroom' && window.location.pathname.startsWith('/playroom')) ||
-      (route === 'playroom_tv' && window.location.pathname.startsWith('/playroom')) ||
-      (route === 'playroom_controller' && window.location.pathname.startsWith('/playroom')) ||
-      (route === 'tv' && window.location.pathname.startsWith('/tv'))
-    ) {
-      window.history.pushState({}, '', '/');
+    }
+    if (nextRoute === 'multiplayer') {
+      const targetPath = multiplayerMode === 'party' ? '/multiplayer/party' : '/multiplayer/duel';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    } else {
+      const targetPath = ROUTE_TO_PATH[nextRoute];
+      if (targetPath && window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      } else if (!targetPath && window.location.pathname !== '/') {
+        window.history.pushState({}, '', '/');
+      }
     }
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1342,6 +1454,7 @@ export default function App() {
           </div>
         )}
 
+        <React.Suspense fallback={<RouteFallback />}>
         {route === 'home' && (
           <HomePage
             progress={progress}
@@ -1859,6 +1972,7 @@ export default function App() {
             onViewProfile={(uid) => setProfileModalUid(uid)}
           />
         )}
+        </React.Suspense>
       </AppShell>
       )}
 
@@ -1875,9 +1989,11 @@ export default function App() {
         }}
       />
 
-      <PublicProfileModal
-        targetUid={profileModalUid}
-        myUid={user?.uid || ''}
+      {profileModalUid && (
+        <React.Suspense fallback={null}>
+        <PublicProfileModal
+          targetUid={profileModalUid}
+          myUid={user?.uid || ''}
         isFriend={Boolean(profileModalUid && friendUids.includes(profileModalUid))}
         isBlocked={Boolean(profileModalUid && blockedIds.includes(profileModalUid))}
         onClose={() => setProfileModalUid(null)}
@@ -1946,6 +2062,8 @@ export default function App() {
           );
         }}
       />
+        </React.Suspense>
+      )}
 
       <IncomingCallModal
         call={incomingCall}
