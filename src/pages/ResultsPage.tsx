@@ -14,6 +14,7 @@ import {
 import { GameSessionSummary, PageRoute, Question } from '../types';
 import { ACHIEVEMENTS, computeLevelFromXp, getScoreReactionCopy } from '../game/engine';
 import { ShareScoreModal } from '../components/ShareScoreModal';
+import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 
 interface ResultsPageProps {
   summary: GameSessionSummary;
@@ -237,6 +238,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
                       <p className="text-sm font-bold text-slate-900 dark:text-white">
                         {idx + 1}. {q.question}
                       </p>
+                      <QuestionFormulaHint question={q} compact className="mt-1.5" />
                       <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                         Jawaban benar: {q.options[q.correctIndex]}
                       </p>

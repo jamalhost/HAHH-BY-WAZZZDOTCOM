@@ -46,6 +46,7 @@ import {
 } from '../game/chatFilter';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { VoicePanel } from '../components/VoicePanel';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 const CHANNELS: Array<{ id: GlobalChatChannel; label: string; desc: string; Icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'general', label: 'General', desc: 'Ngobrol santai bareng pemain HAH?!', Icon: MessageSquare },
@@ -115,6 +116,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
   }, [messages.length, channel]);
 
   const visibleMessages = messages.filter((m) => !blockedIds.includes(m.senderUid));
+  const avatarMap = usePlayerAvatars([
+    user?.uid,
+    ...visibleMessages.map((m) => m.senderUid),
+  ]);
   const activeChannelMeta = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
 
   const handleSend = async (e: React.FormEvent) => {
@@ -320,7 +325,11 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                         onClick={() => onViewProfile(m.senderUid)}
                         className="cursor-pointer shrink-0"
                       >
-                        <AvatarBadge avatarId={m.senderAvatar} size="sm" />
+                        <AvatarBadge
+                          avatarId={m.senderAvatar}
+                          photoUrl={avatarMap[m.senderUid]}
+                          size="sm"
+                        />
                       </button>
                       <div className="min-w-0 flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3.5 py-2">
                         <div className="flex items-center justify-between gap-2">

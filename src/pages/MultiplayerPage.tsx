@@ -64,6 +64,7 @@ import {
 } from '../lib/multiplayerService';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
+import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 import { isSafeHttpsAvatarUrl, usePlayerAvatars } from '../hooks/usePlayerAvatars';
 import { InviteFriendModal } from '../components/InviteFriendModal';
 import { RoomChatDrawer } from '../components/RoomChatDrawer';
@@ -1368,6 +1369,8 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
           <h2 className="font-display font-extrabold text-xl md:text-2xl text-slate-900 dark:text-white leading-snug">
             {currentQuestion.question}
           </h2>
+
+          <QuestionFormulaHint question={currentQuestion} className="w-full" />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {currentQuestion.options.map((opt, idx) => {

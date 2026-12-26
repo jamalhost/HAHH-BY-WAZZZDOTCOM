@@ -3,6 +3,7 @@ import { CheckCircle2, Clock, Crown, HelpCircle, Trophy } from 'lucide-react';
 import type { PlayroomGameStatePayload, PlayroomPlayer } from '../types/playroom';
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
+import { QuestionFormulaHint } from '../../components/QuestionFormulaHint';
 import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
 
 interface GameBoardRendererProps {
@@ -322,10 +323,19 @@ const QuizStage: React.FC<{
         </span>
       </div>
 
-      <div className="rounded-3xl bg-[#111827] border-2 border-slate-700 p-6 md:p-8 text-center shadow-xl">
+      <div className="rounded-3xl bg-[#111827] border-2 border-slate-700 p-6 md:p-8 text-center shadow-xl space-y-4">
         <h2 className="font-display font-extrabold text-xl md:text-3xl leading-snug text-white">
           {String(data.question || 'Memuat soal...')}
         </h2>
+        <div className="flex justify-center">
+          <QuestionFormulaHint
+            question={{
+              question: String(data.question || ''),
+              category: String(data.category || ''),
+            }}
+            variant="dark"
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

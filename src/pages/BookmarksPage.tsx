@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Bookmark, Eye, EyeOff, Play, Search } from 'lucide-react';
 import { CategoryId, Difficulty, Question } from '../types';
 import { CATEGORY_META } from '../game/engine';
+import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 
 interface BookmarksPageProps {
   allQuestions: Question[];
@@ -166,6 +167,7 @@ export const BookmarksPage: React.FC<BookmarksPageProps> = ({
                     <p className="mt-0.5 font-display font-bold text-sm md:text-base text-slate-900 dark:text-white">
                       {item.question}
                     </p>
+                    <QuestionFormulaHint question={item} compact className="mt-2" />
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button

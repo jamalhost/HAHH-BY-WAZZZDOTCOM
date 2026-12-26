@@ -47,6 +47,7 @@ import { GameBoardRenderer } from '../components/GameBoardRenderer';
 import { PlayroomWordmark } from '../components/PlayroomWordmark';
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
+import { QuestionFormulaHint } from '../../components/QuestionFormulaHint';
 import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
 
 interface PlayroomControllerPageProps {
@@ -669,6 +670,16 @@ export const PlayroomControllerPage: React.FC<PlayroomControllerPageProps> = ({
                 <p className="text-center text-xs text-slate-300 font-semibold">
                   {String(activeGame.data.question || '')}
                 </p>
+                <div className="flex justify-center">
+                  <QuestionFormulaHint
+                    question={{
+                      question: String(activeGame.data.question || ''),
+                      category: String(activeGame.data.category || ''),
+                    }}
+                    variant="dark"
+                    compact
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   {['A', 'B', 'C', 'D'].map((label, idx) => {
                     const colors = ['#2563EB', '#A855F7', '#FF5C8A', '#10B981'];

@@ -205,8 +205,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                         <AvatarBadge
                           avatarId={m.senderAvatar || 'petir'}
                           photoUrl={avatarMap[m.senderUid]}
-                          size="sm"
-                          className="w-5 h-5 text-[10px]"
+                          size="xs"
                         />
                         {m.isAnnouncement && <Megaphone className="w-3 h-3 text-amber-500 shrink-0" />}
                         <span className="truncate">{m.senderName}</span>

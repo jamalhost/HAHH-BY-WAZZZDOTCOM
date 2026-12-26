@@ -4,13 +4,14 @@ import { AVATAR_OPTIONS } from '../game/engine';
 interface AvatarBadgeProps {
   avatarId: string;
   photoUrl?: string | null;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   online?: boolean;
   speaking?: boolean;
   className?: string;
 }
 
 const SIZE_CLASSES: Record<NonNullable<AvatarBadgeProps['size']>, string> = {
+  xs: 'w-6 h-6 text-xs rounded-lg border-[1.5px]',
   sm: 'w-9 h-9 text-base rounded-xl border-2',
   md: 'w-11 h-11 text-xl rounded-2xl border-2',
   lg: 'w-16 h-16 text-3xl rounded-2xl border-2',

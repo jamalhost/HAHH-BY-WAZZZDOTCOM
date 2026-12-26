@@ -31,6 +31,7 @@ import {
 import { playClickSound, playCorrectSound, playTickSound, playWrongSound } from '../game/sound';
 import { ReportQuestionModal } from '../components/ReportQuestionModal';
 import { FlagIcon } from '../components/FlagIcon';
+import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 
 interface QuizPlayPageProps {
   mode: SoloPlayMode | 'world';
@@ -490,6 +491,8 @@ export const QuizPlayPage: React.FC<QuizPlayPageProps> = ({
                   </button>
                 )}
               </div>
+
+              <QuestionFormulaHint question={currentQ} className="mt-4 w-full" />
 
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {currentQ.options.map((opt, optIdx) => {

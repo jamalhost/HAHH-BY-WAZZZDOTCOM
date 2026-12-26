@@ -58,6 +58,7 @@ import { playBellSound } from '../game/sound';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { FlagIcon } from '../components/FlagIcon';
+import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 interface WatchBroadcastPageProps {
@@ -552,6 +553,9 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   <h2 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl leading-tight">
                     {currentFamilyQuestion?.question || 'Memuat pertanyaan…'}
                   </h2>
+                  <div className="flex justify-center">
+                    <QuestionFormulaHint question={currentFamilyQuestion} variant="dark" />
+                  </div>
                   {familyRoom.currentRoundMode === 'truefalse' && familyRoom.currentQuestionStatement && (
                     <div className="inline-block rounded-2xl bg-[#2563EB]/30 border-2 border-[#FACC15] px-6 py-3 text-xl sm:text-3xl font-display font-extrabold text-[#FACC15]">
                       {familyRoom.currentQuestionStatement}

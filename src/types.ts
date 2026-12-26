@@ -95,6 +95,7 @@ export interface Question {
   tags?: string[];
   flagIso?: string; // Optional ISO code when rendered in World Challenge
   imageUrl?: string;
+  formula?: string; // Optional explicit formula hint shown alongside the question
 }
 
 export interface CategoryMeta {

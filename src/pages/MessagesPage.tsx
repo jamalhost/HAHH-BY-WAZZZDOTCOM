@@ -44,6 +44,7 @@ import {
 import { compressChatPhoto } from '../lib/imageUtils';
 import { checkRateLimit } from '../game/chatFilter';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 const EDIT_WINDOW_MS = 5 * 60 * 1000;
 const QUICK_EMOJIS = ['😂', '🔥', '👍', '❤️', '🙏', '🎮'];
@@ -138,6 +139,23 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     activeConv && user ? activeConv.participantUids.find((u) => u !== user.uid) || '' : '';
   const otherName = (activeConv && otherUid && activeConv.participantNames?.[otherUid]) || 'Pemain';
   const otherAvatar = (activeConv && otherUid && activeConv.participantAvatars?.[otherUid]) || 'zap';
+  const myAvatarId = progress.avatarId || 'zap';
+
+  const avatarUids = React.useMemo(() => {
+    const out: string[] = [];
+    if (user?.uid) out.push(user.uid);
+    if (otherUid) out.push(otherUid);
+    for (const c of conversations) {
+      for (const uid of c.participantUids || []) {
+        if (uid) out.push(uid);
+      }
+    }
+    for (const p of searchResults) {
+      if (p.uid) out.push(p.uid);
+    }
+    return out;
+  }, [user?.uid, otherUid, conversations, searchResults]);
+  const avatarMap = usePlayerAvatars(avatarUids);
 
   const handleStartConversation = async (target: ExtendedUserProfile) => {
     if (!user) return;
@@ -311,7 +329,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                   onClick={() => handleStartConversation(p)}
                   className="w-full flex items-center gap-2 p-2 rounded-xl hover:bg-white dark:hover:bg-slate-800 text-left cursor-pointer"
                 >
-                  <AvatarBadge avatarId={p.avatarId} size="sm" />
+                  <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="sm" />
                   <div className="min-w-0">
                     <p className="text-xs font-bold truncate">{p.displayName}</p>
                     <p className="text-[10px] text-slate-500">@{p.username}</p>
@@ -344,7 +362,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                         : 'bg-slate-50 dark:bg-slate-800/60 border-transparent hover:border-slate-300'
                     }`}
                   >
-                    <AvatarBadge avatarId={c.participantAvatars?.[partnerUid] || 'zap'} size="sm" />
+                    <AvatarBadge
+                      avatarId={c.participantAvatars?.[partnerUid] || 'zap'}
+                      photoUrl={avatarMap[partnerUid]}
+                      size="sm"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-extrabold truncate">
                         {c.participantNames?.[partnerUid] || 'Pemain'}
@@ -382,7 +404,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                   onClick={() => onViewProfile(otherUid)}
                   className="flex items-center gap-2.5 cursor-pointer"
                 >
-                  <AvatarBadge avatarId={otherAvatar} size="sm" />
+                  <AvatarBadge
+                    avatarId={otherAvatar}
+                    photoUrl={avatarMap[otherUid]}
+                    size="sm"
+                  />
                   <div className="text-left">
                     <p className="font-display font-bold text-sm text-slate-900 dark:text-white">
                       {otherName}
@@ -440,9 +466,23 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                     const canEdit = mine && Date.now() - m.createdAtMs < EDIT_WINDOW_MS && Boolean(m.text);
                     const read = mine && m.readBy?.includes(otherUid);
                     return (
-                      <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                      <div key={m.id} className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'}`}>
+                        {!mine && (
+                          <button
+                            type="button"
+                            onClick={() => onViewProfile(otherUid)}
+                            aria-label={`Lihat profil ${otherName}`}
+                            className="shrink-0 cursor-pointer"
+                          >
+                            <AvatarBadge
+                              avatarId={otherAvatar}
+                              photoUrl={avatarMap[m.senderUid || otherUid]}
+                              size="xs"
+                            />
+                          </button>
+                        )}
                         <div
-                          className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm space-y-1 ${
+                          className={`max-w-[76%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm space-y-1 ${
                             mine
                               ? 'bg-[#2563EB] text-white'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
@@ -506,6 +546,15 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                             </button>
                           </div>
                         </div>
+                        {mine && (
+                          <div className="shrink-0">
+                            <AvatarBadge
+                              avatarId={myAvatarId}
+                              photoUrl={avatarMap[user.uid]}
+                              size="xs"
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}

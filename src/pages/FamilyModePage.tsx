@@ -102,6 +102,7 @@ import {
 import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { FlagIcon } from '../components/FlagIcon';
+import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 import { InviteFriendModal } from '../components/InviteFriendModal';
 import { fetchSyncedAvatarUrl } from '../lib/avatarStorageService';
 import { isSafeHttpsAvatarUrl, usePlayerAvatars } from '../hooks/usePlayerAvatars';
@@ -1254,6 +1255,9 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                 <h2 className="font-display font-extrabold text-2xl sm:text-4xl leading-tight">
                   {currentQuestion?.question}
                 </h2>
+                <div className="flex justify-center">
+                  <QuestionFormulaHint question={currentQuestion} variant="dark" />
+                </div>
                 {room.currentRoundMode === 'truefalse' && room.currentQuestionStatement && (
                   <div className="inline-block rounded-2xl bg-[#2563EB]/30 border-2 border-[#FACC15] px-5 py-3 text-lg sm:text-2xl font-display font-extrabold text-[#FACC15]">
                     {room.currentQuestionStatement}
@@ -1767,9 +1771,12 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
           ) : (
             <>
               {currentQuestion && (
-                <p className="font-display font-extrabold text-base text-slate-900 dark:text-white">
-                  {currentQuestion.question}
-                </p>
+                <div className="space-y-2">
+                  <p className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                    {currentQuestion.question}
+                  </p>
+                  <QuestionFormulaHint question={currentQuestion} compact className="w-full" />
+                </div>
               )}
 
               {/* Power-Up Bar */}

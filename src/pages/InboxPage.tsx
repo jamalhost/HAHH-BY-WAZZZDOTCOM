@@ -39,6 +39,8 @@ import {
   type InboxPreferencesDoc,
 } from '../lib/inboxService';
 import { subscribeMyConversations } from '../lib/chatService';
+import { AvatarBadge } from '../components/AvatarBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 interface InboxPageProps {
   user: FirebaseUser | null;
@@ -83,6 +85,14 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     if (!user) return 0;
     return conversations.reduce((sum, c) => sum + Number(c.unreadBy?.[user.uid] || 0), 0);
   }, [conversations, user]);
+
+  const chatPartnerUids = useMemo(() => {
+    if (!user) return [];
+    return conversations
+      .map((c) => c.participantUids.find((u) => u !== user.uid) || '')
+      .filter(Boolean);
+  }, [conversations, user]);
+  const avatarMap = usePlayerAvatars(chatPartnerUids);
 
   const filteredItems = useMemo(() => {
     if (!user || tab === 'chat') return [];
@@ -366,13 +376,20 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     onClick={onOpenMessages}
                     className="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl px-2 cursor-pointer"
                   >
-                    <div className="min-w-0">
-                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                        {otherName}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate">
-                        {c.lastMessagePreview || 'Buka percakapan...'}
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AvatarBadge
+                        avatarId={c.participantAvatars?.[otherUid] || 'zap'}
+                        photoUrl={avatarMap[otherUid]}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                          {otherName}
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {c.lastMessagePreview || 'Buka percakapan...'}
+                        </p>
+                      </div>
                     </div>
                     {unread > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-[#FF5C8A] text-white text-[11px] font-extrabold shrink-0">
