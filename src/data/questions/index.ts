@@ -16,6 +16,7 @@ import { PACK_OBSERVASI_50 } from './packObservasi50';
 import { PACK_RANDOM_50 } from './packRandom50';
 import { buildMassive5000Pack } from './massive5000';
 import { buildMassive8000Pack } from './massive8000';
+import { buildMassive16000Pack } from './massive16000';
 import { normalizePrompt } from './massive5000/utils';
 
 const BASE_QUESTIONS: Question[] = [
@@ -54,8 +55,19 @@ export const MASSIVE_8000_QUESTIONS: Question[] = buildMassive8000Pack(
   EXISTING_IDS
 );
 
+for (const q of MASSIVE_8000_QUESTIONS) {
+  EXISTING_PROMPT_KEYS.add(normalizePrompt(q.question));
+  EXISTING_IDS.add(q.id);
+}
+
+export const MASSIVE_16000_QUESTIONS: Question[] = buildMassive16000Pack(
+  EXISTING_PROMPT_KEYS,
+  EXISTING_IDS
+);
+
 export const LOCAL_QUESTIONS: Question[] = [
   ...BASE_QUESTIONS,
   ...MASSIVE_5000_QUESTIONS,
   ...MASSIVE_8000_QUESTIONS,
+  ...MASSIVE_16000_QUESTIONS,
 ];

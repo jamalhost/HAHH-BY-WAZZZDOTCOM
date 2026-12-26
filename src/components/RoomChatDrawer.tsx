@@ -20,6 +20,9 @@ import {
 } from '../lib/chatService';
 import { checkRateLimit, evaluateChatMessage } from '../game/chatFilter';
 import { VoicePanel } from './VoicePanel';
+import { AvatarBadge } from './AvatarBadge';
+import { PlayerTitleBadge } from './PlayerTitleBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 const QUICK_EMOJIS = ['😂', '🔥', '😮', '👏', '💀'];
 
@@ -57,6 +60,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const sentTimesRef = useRef<number[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const avatarMap = usePlayerAvatars(messages.map((m) => m.senderUid));
 
   useEffect(() => {
     if (!roomCode) return;
@@ -197,9 +201,16 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                 >
                   {!m.isSystem && (
                     <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1">
-                        {m.isAnnouncement && <Megaphone className="w-3 h-3 text-amber-500" />}
-                        {m.senderName}
+                      <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0 flex-wrap">
+                        <AvatarBadge
+                          avatarId={m.senderAvatar || 'petir'}
+                          photoUrl={avatarMap[m.senderUid]}
+                          size="sm"
+                          className="w-5 h-5 text-[10px]"
+                        />
+                        {m.isAnnouncement && <Megaphone className="w-3 h-3 text-amber-500 shrink-0" />}
+                        <span className="truncate">{m.senderName}</span>
+                        <PlayerTitleBadge uid={m.senderUid} className="text-[9px] py-0.5 px-1" />
                       </span>
                       <div className="flex items-center gap-1">
                         <button

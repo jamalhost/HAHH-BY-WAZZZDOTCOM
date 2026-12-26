@@ -19,6 +19,8 @@ import {
   VoiceMeshSession,
 } from '../lib/voiceService';
 import { AvatarBadge } from './AvatarBadge';
+import { PlayerTitleBadge } from './PlayerTitleBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 interface VoicePanelProps {
   roomId: string;
@@ -55,6 +57,7 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const avatarMap = usePlayerAvatars(participants.map((p) => p.uid));
 
   useEffect(() => {
     const unsub = subscribeVoiceParticipants(roomId, setParticipants);
@@ -174,11 +177,19 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
                   : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70'
               }`}
             >
-              <AvatarBadge avatarId={p.avatarId} size="sm" speaking={p.speaking && !p.muted} />
-              <div className="text-xs leading-tight">
-                <p className="font-bold text-slate-900 dark:text-white truncate max-w-[96px]">
-                  {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
-                </p>
+              <AvatarBadge
+                avatarId={p.avatarId}
+                photoUrl={avatarMap[p.uid]}
+                size="sm"
+                speaking={p.speaking && !p.muted}
+              />
+              <div className="text-xs leading-tight min-w-0">
+                <div className="flex items-center gap-1 flex-wrap">
+                  <p className="font-bold text-slate-900 dark:text-white truncate max-w-[96px]">
+                    {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
+                  </p>
+                  <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                </div>
                 <p className="text-[10px] text-slate-500 flex items-center gap-1">
                   {p.muted ? (
                     <>

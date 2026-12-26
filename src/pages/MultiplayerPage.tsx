@@ -63,6 +63,8 @@ import {
   togglePlayerReady,
 } from '../lib/multiplayerService';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
+import { isSafeHttpsAvatarUrl, usePlayerAvatars } from '../hooks/usePlayerAvatars';
 import { InviteFriendModal } from '../components/InviteFriendModal';
 import { RoomChatDrawer } from '../components/RoomChatDrawer';
 import { BroadcastControlsModal } from '../components/BroadcastControlsModal';
@@ -215,6 +217,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const me = useMemo(() => players.find((p) => p.uid === myUid) || null, [players, myUid]);
   const isHost = Boolean(room && myUid && room.hostUid === myUid);
   const rankedPlayers = useMemo(() => sortPlayersByRank(players), [players]);
+  const avatarMap = usePlayerAvatars(players.map((p) => p.uid));
 
   const roomQuestions = useMemo(() => {
     if (!room) return [];
@@ -262,15 +265,19 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
       currentOptions: currentQuestion?.options || [],
       currentCorrectIndex: currentQuestion?.correctIndex,
       winnerName,
-      players: rankedPlayers.map((p) => ({
-        uid: p.uid,
-        displayName: p.displayName,
-        avatarId: p.avatarId,
-        score: p.score,
-        correctCount: p.correctCount,
-        combo: p.combo,
-        answeredCurrent: p.lastAnsweredIndex >= room.currentIndex,
-      })),
+      players: rankedPlayers.map((p) => {
+        const photo = avatarMap[p.uid];
+        return {
+          uid: p.uid,
+          displayName: p.displayName,
+          avatarId: p.avatarId,
+          score: p.score,
+          correctCount: p.correctCount,
+          combo: p.combo,
+          answeredCurrent: p.lastAnsweredIndex >= room.currentIndex,
+          ...(isSafeHttpsAvatarUrl(photo) ? { photoUrl: photo } : {}),
+        };
+      }),
       viewerCount: 0,
       updatedAtMs: Date.now(),
     };
@@ -287,6 +294,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
     broadcastConfig,
     remainingTime,
     currentQuestion,
+    avatarMap,
   ]);
 
   useEffect(() => {
@@ -1125,11 +1133,14 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                 className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <AvatarBadge avatarId={p.avatarId} size="md" />
+                  <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="md" />
                   <div className="min-w-0">
-                    <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                      {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
-                    </p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
+                      </p>
+                      <PlayerTitleBadge uid={p.uid} />
+                    </div>
                     <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                       {p.uid === room.hostUid ? 'Host Ruangan' : p.ready ? 'Siap Main' : 'Belum Siap'}
                     </p>
@@ -1330,10 +1341,15 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                 }`}
               >
                 <span className="font-display font-extrabold text-slate-400">#{idx + 1}</span>
-                <AvatarBadge avatarId={p.avatarId} size="sm" />
-                <span className="font-bold text-slate-900 dark:text-white max-w-[90px] truncate">
-                  {p.displayName}
-                </span>
+                <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="sm" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <span className="font-bold text-slate-900 dark:text-white max-w-[90px] truncate">
+                      {p.displayName}
+                    </span>
+                    <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                  </div>
+                </div>
                 <span className="font-display font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
                   {p.score}
                 </span>
@@ -1543,11 +1559,14 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                 <span className="w-7 font-display font-extrabold text-base text-slate-500 dark:text-slate-400">
                   #{idx + 1}
                 </span>
-                <AvatarBadge avatarId={p.avatarId} size="md" />
+                <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="md" />
                 <div className="min-w-0">
-                  <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                    {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
-                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                      {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
+                    </p>
+                    <PlayerTitleBadge uid={p.uid} />
+                  </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {p.correctCount}/{room.questionCount} benar · Max combo {p.maxCombo}x
                   </p>

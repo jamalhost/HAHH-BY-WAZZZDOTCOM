@@ -70,6 +70,9 @@ import {
 } from '../lib/arcadeService';
 import type { FeatureLockConfig } from '../types/adminControl';
 import { ArcadePartyHud, ArcadePartyLobby } from '../components/arcade/ArcadePartyLobby';
+import { AvatarBadge } from '../components/AvatarBadge';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 import { UnifiedArcadeDiscovery } from '../components/arcade/UnifiedArcadeDiscovery';
 import { submitBestRecordForArcade } from '../lib/bestRecordService';
 import { isRatingGame } from '../game/bestRecords';
@@ -176,6 +179,9 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   activeMatchRef.current = activeMatch;
   userRef.current = user;
   displayNameRef.current = displayName;
+  const activeMatchAvatarMap = usePlayerAvatars(
+    activeMatch ? Object.values(activeMatch.players).map((p) => p.uid) : []
+  );
 
   const buildPlayersSnap = useCallback(
     (m: ArcadeMatchDoc | null, fallbackScore = 0): ArcadeBroadcastPlayerSnap[] => {
@@ -1024,17 +1030,29 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               </button>
             </div>
             <div className="h-8 w-px bg-slate-700 hidden sm:block" />
-            <div className="text-xs space-y-0.5">
+            <div className="text-xs space-y-1">
               <p className="font-bold">
                 Pemain: {activeMatch.playerUids.length}/{activeMatch.maxPlayers} · Status:{' '}
                 <span className="text-[#FACC15] uppercase">{activeMatch.status}</span>
               </p>
-              <p className="text-slate-400">
+              <div className="flex flex-wrap items-center gap-2">
                 {Object.values(activeMatch.players)
                   .sort((a, b) => a.seat - b.seat)
-                  .map((p) => p.displayName)
-                  .join(' vs ')}
-              </p>
+                  .map((p) => (
+                    <span
+                      key={p.uid}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2 py-1 text-slate-100"
+                    >
+                      <AvatarBadge
+                        avatarId={p.avatarId || 'petir'}
+                        photoUrl={activeMatchAvatarMap[p.uid]}
+                        size="sm"
+                      />
+                      <span className="font-bold truncate max-w-[110px]">{p.displayName}</span>
+                      <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                    </span>
+                  ))}
+              </div>
             </div>
           </div>
 

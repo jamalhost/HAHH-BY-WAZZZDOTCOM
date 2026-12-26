@@ -1,7 +1,18 @@
 import { CategoryId, Difficulty } from '../types';
 
 export type FamilyAnswerMode = 'buzzer' | 'mcq' | 'typing' | 'mix';
-export type FamilyRoundMode = 'buzzer' | 'mcq' | 'typing';
+export type FamilyRoundMode = 'buzzer' | 'mcq' | 'typing' | 'estimate' | 'truefalse';
+export type FamilyGameVariant =
+  | 'classic'
+  | 'team'
+  | 'steal'
+  | 'estimate'
+  | 'truefalse'
+  | 'survival_family'
+  | 'marathon';
+export type FamilyTeamId = 'merah' | 'biru' | 'hijau' | 'kuning';
+export type FamilyPowerUpId = 'fifty' | 'double' | 'freeze' | 'skip';
+export type FamilyReactionEmoji = '👏' | '🔥' | '😂' | '😱' | '🎉' | '❤️';
 export type FamilyPhase =
   | 'waiting'
   | 'question'
@@ -9,6 +20,14 @@ export type FamilyPhase =
   | 'voting'
   | 'reveal'
   | 'finished';
+
+export interface FamilyAwardItem {
+  id: string;
+  label: string;
+  playerName: string;
+  detail: string;
+  emoji: string;
+}
 
 export interface FamilyRoom {
   code: string;
@@ -35,6 +54,21 @@ export interface FamilyRoom {
   roundStartedAtMs: number;
   updatedAtMs: number;
   createdAtMs: number;
+  // Strictly optional additive fields (backwards compatible with legacy room docs)
+  gameVariant?: FamilyGameVariant;
+  doublePointsFinal?: boolean;
+  powerUpsEnabled?: boolean;
+  teamCount?: number;
+  maxLives?: number;
+  paused?: boolean;
+  pausedAtMs?: number;
+  bonusTimeSec?: number;
+  stealActive?: boolean;
+  currentQuestionStatement?: string;
+  currentQuestionIsTrue?: boolean;
+  currentQuestionNumericAnswer?: number;
+  currentQuestionNumericUnit?: string;
+  awardSummary?: string;
 }
 
 export interface FamilyPlayer {
@@ -46,6 +80,17 @@ export interface FamilyPlayer {
   streak: number;
   joinedAtMs: number;
   updatedAtMs: number;
+  // Strictly optional additive fields
+  teamId?: FamilyTeamId;
+  lives?: number;
+  eliminated?: boolean;
+  usedPowerUps?: FamilyPowerUpId[];
+  activeDoublePoints?: boolean;
+  stealCount?: number;
+  fastCount?: number;
+  maxStreak?: number;
+  uid?: string;
+  photoUrl?: string;
 }
 
 export interface FamilyBuzz {
@@ -66,6 +111,10 @@ export interface FamilyAnswer {
   isAutoCorrect: boolean;
   overrideApproved?: boolean;
   submittedAtMs: number;
+  // Strictly optional additive fields
+  numericGuess?: number;
+  tfChoice?: boolean;
+  usedDoublePoints?: boolean;
 }
 
 export interface FamilyVote {
@@ -76,3 +125,35 @@ export interface FamilyVote {
   verdict: 'yes' | 'no';
   votedAtMs: number;
 }
+
+export interface FamilyReaction {
+  id: string;
+  playerId: string;
+  senderName: string;
+  emoji: FamilyReactionEmoji;
+  createdAtMs: number;
+}
+
+export interface FamilyTeamStanding {
+  teamId: FamilyTeamId;
+  label: string;
+  color: string;
+  badgeBg: string;
+  score: number;
+  memberCount: number;
+  correctCount: number;
+  members: FamilyPlayer[];
+}
+
+export interface FamilyRoomHistoryEntry {
+  roomCode: string;
+  title: string;
+  gameVariant: FamilyGameVariant;
+  answerMode: FamilyAnswerMode;
+  winnerName: string;
+  winnerScore: number;
+  playerCount: number;
+  questionCount: number;
+  finishedAtMs: number;
+}
+

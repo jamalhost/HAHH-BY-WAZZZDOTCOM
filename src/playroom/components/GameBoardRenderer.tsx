@@ -1,6 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { CheckCircle2, Clock, Crown, HelpCircle, Trophy } from 'lucide-react';
 import type { PlayroomGameStatePayload, PlayroomPlayer } from '../types/playroom';
+import { AvatarBadge } from '../../components/AvatarBadge';
+import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
+import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
 
 interface GameBoardRendererProps {
   gameState: PlayroomGameStatePayload;
@@ -18,6 +21,7 @@ export const GameBoardRenderer: React.FC<GameBoardRendererProps> = ({
     for (const p of players) m.set(p.id, p);
     return m;
   }, [players]);
+  const avatarMap = usePlayerAvatars(players.map((p) => p.uid));
 
   const data = gameState.data || {};
   const turnPlayer = gameState.turnPlayerId ? playerMap.get(gameState.turnPlayerId) : null;
@@ -101,15 +105,22 @@ export const GameBoardRenderer: React.FC<GameBoardRendererProps> = ({
                   <span className="text-xs font-extrabold text-slate-400 w-4 tabular-nums">
                     {idx === 0 ? <Crown className="w-3.5 h-3.5 text-[#FACC15]" /> : idx + 1}
                   </span>
-                  <span
-                    className="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-extrabold text-white shrink-0"
-                    style={{ backgroundColor: p.color }}
-                  >
-                    {p.slotLabel}
-                  </span>
-                  <span className="text-xs font-bold text-white truncate flex-1">
-                    {p.displayName}
-                  </span>
+                  <AvatarBadge
+                    avatarId={p.avatarId || 'petir'}
+                    photoUrl={p.uid ? avatarMap[p.uid] : null}
+                    size="sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-xs font-bold text-white truncate">
+                        {p.displayName}
+                      </span>
+                      {p.uid && (
+                        <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                      )}
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-400">{p.slotLabel}</span>
+                  </div>
                   <span className="text-xs font-extrabold text-[#FACC15] tabular-nums">
                     {p.score}
                   </span>

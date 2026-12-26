@@ -38,6 +38,9 @@ import type {
 import { PlayroomWordmark } from '../components/PlayroomWordmark';
 import { GameBoardRenderer } from '../components/GameBoardRenderer';
 import { playClickSound, playFinishSound } from '../../game/sound';
+import { AvatarBadge } from '../../components/AvatarBadge';
+import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
+import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
 
 interface PlayroomTvPageProps {
   initialRoomCode?: string;
@@ -201,6 +204,10 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
   const gameDef = snapshot ? PLAYROOM_GAMES_BY_ID[snapshot.gameId] : PLAYROOM_GAMES_BY_ID[initialGameId];
   const isActuallyLive = connStatus === 'connected' && Boolean(snapshot);
   const activePlayers = snapshot?.players || [];
+  const avatarMap = usePlayerAvatars([
+    ...activePlayers.map((p) => p.uid),
+    ...(matchResult?.rankings || []).map((r) => r.uid),
+  ]);
   const maxSlots = snapshot?.settings.maxPlayers || PLAYROOM_MAX_PLAYERS;
   const activeGameState = liveGameState || snapshot?.gameState || null;
 
@@ -439,10 +446,22 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
                       </div>
 
                       {player ? (
-                        <div className="space-y-1">
-                          <p className="font-display font-extrabold text-sm truncate text-white">
-                            {player.displayName}
-                          </p>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <AvatarBadge
+                              avatarId={player.avatarId || 'petir'}
+                              photoUrl={player.uid ? avatarMap[player.uid] : null}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-display font-extrabold text-sm truncate text-white">
+                                {player.displayName}
+                              </p>
+                              {player.uid && (
+                                <PlayerTitleBadge uid={player.uid} className="text-[9px] py-0.5 px-1" />
+                              )}
+                            </div>
+                          </div>
                           <div className="flex items-center justify-between text-[10px] font-bold">
                             <span className="inline-flex items-center gap-1 text-slate-400 uppercase">
                               <Smartphone className="w-3 h-3" /> {player.controllerType}
@@ -550,9 +569,17 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
                     >
                       {row.slotLabel}
                     </span>
-                    <span className="font-display font-extrabold text-base truncate">
-                      {row.displayName}
-                    </span>
+                    <AvatarBadge
+                      avatarId={row.avatarId || 'petir'}
+                      photoUrl={row.uid ? avatarMap[row.uid] : null}
+                      size="sm"
+                    />
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span className="font-display font-extrabold text-base truncate">
+                        {row.displayName}
+                      </span>
+                      {row.uid && <PlayerTitleBadge uid={row.uid} />}
+                    </div>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="font-display font-extrabold text-xl text-white tabular-nums">

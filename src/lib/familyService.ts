@@ -15,16 +15,30 @@ import {
   FamilyAnswer,
   FamilyAnswerMode,
   FamilyBuzz,
+  FamilyGameVariant,
   FamilyPlayer,
+  FamilyPowerUpId,
+  FamilyReaction,
+  FamilyReactionEmoji,
   FamilyRoom,
   FamilyRoundMode,
+  FamilyTeamId,
   FamilyVote,
 } from '../types/family';
 import { buildSessionQuestions } from '../game/engine';
 import {
-  computeFamilyPoints,
+  assignBalancedTeam,
+  buildTrueFalseStatement,
+  computeFamilyAwards,
+  computeFamilyPointsV2,
+  extractNumericAnswer,
+  FAMILY_ALLOWED_REACTIONS,
+  isDoublePointsRound,
   pickFirstBuzzer,
-  pickRoundAnswerMode,
+  pickVariantRoundMode,
+  saveFamilyHistory,
+  scoreClosestEstimateGuesses,
+  sortFamilyPlayers,
 } from '../game/family';
 import { generateRoomCode, isValidRoomCodeFormat, normalizeRoomCode } from '../game/multiplayer';
 import { db } from './firebase';
@@ -91,6 +105,33 @@ export async function checkFamilyRoomExists(roomCode: string): Promise<boolean> 
   }
 }
 
+function buildRoundQuestionMeta(
+  room: Pick<FamilyRoom, 'gameVariant' | 'answerMode' | 'questionIds'>,
+  roundIndex: number,
+  questionPool?: Question[]
+): {
+  roundMode: FamilyRoundMode;
+  extra: Partial<FamilyRoom>;
+} {
+  const roundMode = pickVariantRoundMode(room.gameVariant, room.answerMode, roundIndex);
+  const qId = room.questionIds[roundIndex];
+  const question = questionPool?.find((q) => q.id === qId);
+  const extra: Partial<FamilyRoom> = {};
+  if (question && roundMode === 'truefalse') {
+    const tf = buildTrueFalseStatement(question, roundIndex);
+    extra.currentQuestionStatement = tf.statement.slice(0, 240);
+    extra.currentQuestionIsTrue = tf.isTrue;
+  }
+  if (question && roundMode === 'estimate') {
+    const num = extractNumericAnswer(question);
+    if (num) {
+      extra.currentQuestionNumericAnswer = num.value;
+      extra.currentQuestionNumericUnit = num.unit.slice(0, 24);
+    }
+  }
+  return { roundMode, extra };
+}
+
 export async function createFamilyRoom(params: {
   title?: string;
   hostName: string;
@@ -101,10 +142,22 @@ export async function createFamilyRoom(params: {
   questionCount: number; // 5..30
   showOptionsOnTv: boolean;
   questionPool: Question[];
+  gameVariant?: FamilyGameVariant;
+  doublePointsFinal?: boolean;
+  powerUpsEnabled?: boolean;
+  teamCount?: number;
+  maxLives?: number;
 }): Promise<{ code: string; hostToken: string }> {
   const clampedCount = Math.max(5, Math.min(30, Math.round(params.questionCount)));
   const clampedDuration =
     params.durationSec <= 0 ? 0 : Math.max(5, Math.min(120, Math.round(params.durationSec)));
+  const gameVariant: FamilyGameVariant = params.gameVariant || 'classic';
+  const teamCount = Math.max(2, Math.min(4, Math.round(params.teamCount || 2)));
+  const maxLives = Math.max(1, Math.min(5, Math.round(params.maxLives || 3)));
+  const doublePointsFinal = Boolean(
+    params.doublePointsFinal ?? gameVariant === 'marathon'
+  );
+  const powerUpsEnabled = params.powerUpsEnabled ?? true;
 
   const built = buildSessionQuestions({
     pool: params.questionPool,
@@ -139,7 +192,7 @@ export async function createFamilyRoom(params: {
     category: params.category,
     difficulty: params.difficulty,
     answerMode: params.answerMode,
-    currentRoundMode: pickRoundAnswerMode(params.answerMode, 0),
+    currentRoundMode: pickVariantRoundMode(gameVariant, params.answerMode, 0),
     durationSec: clampedDuration,
     showOptionsOnTv: params.showOptionsOnTv,
     questionIds: built.map((q) => q.id),
@@ -156,6 +209,14 @@ export async function createFamilyRoom(params: {
     roundStartedAtMs: now,
     updatedAtMs: now,
     createdAtMs: now,
+    gameVariant,
+    doublePointsFinal,
+    powerUpsEnabled,
+    teamCount,
+    maxLives,
+    paused: false,
+    bonusTimeSec: 0,
+    stealActive: false,
   };
 
   await setDoc(doc(db, 'family_rooms', code), room);
@@ -168,6 +229,8 @@ export async function joinFamilyRoom(params: {
   playerId: string;
   displayName: string;
   avatarId: string;
+  uid?: string;
+  photoUrl?: string;
 }): Promise<FamilyRoom> {
   const code = normalizeRoomCode(params.roomCode);
   if (!isValidRoomCodeFormat(code)) {
@@ -179,6 +242,14 @@ export async function joinFamilyRoom(params: {
   }
   const room = snap.data() as FamilyRoom;
   const now = Date.now();
+  const safeUid = params.uid && typeof params.uid === 'string' ? params.uid.slice(0, 64) : '';
+  const safePhotoUrl =
+    params.photoUrl &&
+    typeof params.photoUrl === 'string' &&
+    params.photoUrl.length <= 600 &&
+    /^https:\/\/[^\s"'<>]+$/i.test(params.photoUrl)
+      ? params.photoUrl
+      : '';
   const playerRef = doc(db, 'family_rooms', code, 'players', params.playerId);
   const existingPlayer = await getDoc(playerRef);
   if (existingPlayer.exists()) {
@@ -186,8 +257,16 @@ export async function joinFamilyRoom(params: {
       displayName: sanitizeFamilyName(params.displayName),
       avatarId: (params.avatarId || 'petir').slice(0, 24),
       updatedAtMs: now,
+      ...(safeUid ? { uid: safeUid } : {}),
+      ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
     });
   } else {
+    const existingPlayersSnap = await getDocs(collection(db, 'family_rooms', code, 'players'));
+    const existingPlayers = existingPlayersSnap.docs.map((d) => d.data() as FamilyPlayer);
+    const assignedTeam =
+      room.gameVariant === 'team'
+        ? assignBalancedTeam(existingPlayers, room.teamCount || 2)
+        : undefined;
     const player: FamilyPlayer = {
       id: params.playerId,
       displayName: sanitizeFamilyName(params.displayName),
@@ -197,6 +276,16 @@ export async function joinFamilyRoom(params: {
       streak: 0,
       joinedAtMs: now,
       updatedAtMs: now,
+      lives: room.maxLives || 3,
+      eliminated: false,
+      usedPowerUps: [],
+      activeDoublePoints: false,
+      stealCount: 0,
+      fastCount: 0,
+      maxStreak: 0,
+      ...(assignedTeam ? { teamId: assignedTeam } : {}),
+      ...(safeUid ? { uid: safeUid } : {}),
+      ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
     };
     await setDoc(playerRef, player);
   }
@@ -279,14 +368,18 @@ async function clearRoundSubcollections(roomCode: string) {
   );
 }
 
-export async function startFamilyGame(room: FamilyRoom): Promise<void> {
+export async function startFamilyGame(
+  room: FamilyRoom,
+  questionPool?: Question[]
+): Promise<void> {
   const code = normalizeRoomCode(room.code);
   await clearRoundSubcollections(code);
   const now = Date.now();
+  const { roundMode, extra } = buildRoundQuestionMeta(room, 0, questionPool);
   await updateDoc(doc(db, 'family_rooms', code), {
     phase: 'question',
     currentIndex: 0,
-    currentRoundMode: pickRoundAnswerMode(room.answerMode, 0),
+    currentRoundMode: roundMode,
     buzzerWinnerId: '',
     buzzerWinnerName: '',
     buzzerWinnerAvatar: '',
@@ -295,7 +388,11 @@ export async function startFamilyGame(room: FamilyRoom): Promise<void> {
     roundCorrectIds: [],
     revealSummary: '',
     roundStartedAtMs: now,
+    paused: false,
+    bonusTimeSec: 0,
+    stealActive: false,
     updatedAtMs: now,
+    ...extra,
   });
 }
 
@@ -345,6 +442,9 @@ export async function submitFamilyAnswer(params: {
   player: FamilyPlayer;
   selectedIndex?: number;
   typedText?: string;
+  numericGuess?: number;
+  tfChoice?: boolean;
+  usedDoublePoints?: boolean;
   isAutoCorrect: boolean;
 }): Promise<void> {
   const code = normalizeRoomCode(params.roomCode);
@@ -363,6 +463,15 @@ export async function submitFamilyAnswer(params: {
   }
   if (typeof params.typedText === 'string') {
     payload.typedText = params.typedText.slice(0, 120);
+  }
+  if (typeof params.numericGuess === 'number' && Number.isFinite(params.numericGuess)) {
+    payload.numericGuess = params.numericGuess;
+  }
+  if (typeof params.tfChoice === 'boolean') {
+    payload.tfChoice = params.tfChoice;
+  }
+  if (params.usedDoublePoints) {
+    payload.usedDoublePoints = true;
   }
   await setDoc(ansRef, payload);
 }
@@ -402,40 +511,68 @@ export async function judgeBuzzerWinner(params: {
 }): Promise<void> {
   const code = normalizeRoomCode(params.room.code);
   const now = Date.now();
+  const isSteal = Boolean(params.room.stealActive || (params.room.gameVariant === 'steal' && (params.room.buzzerBlockedIds?.length || 0) > 0));
+  const isDoubleRound = isDoublePointsRound({
+    roundIndex: params.room.currentIndex,
+    questionCount: params.room.questionCount,
+    doublePointsFinal: params.room.doublePointsFinal,
+    gameVariant: params.room.gameVariant,
+  });
+
   if (params.isCorrect && params.player) {
+    const effectiveDur =
+      params.room.durationSec > 0 ? params.room.durationSec + (params.room.bonusTimeSec || 0) : 0;
     const elapsedSec = Math.max(0, (now - params.room.roundStartedAtMs) / 1000);
-    const pts = computeFamilyPoints({
+    const usedDouble = Boolean(params.player.activeDoublePoints);
+    const pts = computeFamilyPointsV2({
       mode: 'buzzer',
-      durationSec: params.room.durationSec,
+      durationSec: effectiveDur,
       elapsedSec,
       streakBefore: params.player.streak,
+      isDoubleRound,
+      usedDoublePowerUp: usedDouble,
+      isSteal,
     });
+    const nextStreak = params.player.streak + 1;
     await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
-      score: params.player.score + pts,
-      correctCount: params.player.correctCount + 1,
-      streak: params.player.streak + 1,
+      score: Math.min(100000, params.player.score + pts),
+      correctCount: Math.min(30, params.player.correctCount + 1),
+      streak: Math.min(30, nextStreak),
+      maxStreak: Math.min(30, Math.max(params.player.maxStreak || 0, nextStreak)),
+      stealCount: Math.min(30, (params.player.stealCount || 0) + (isSteal ? 1 : 0)),
+      fastCount: Math.min(30, (params.player.fastCount || 0) + (elapsedSec <= 6 ? 1 : 0)),
+      activeDoublePoints: false,
       updatedAtMs: now,
     });
     await updateDoc(doc(db, 'family_rooms', code), {
       phase: 'reveal',
       roundCorrectIds: [params.player.id],
-      revealSummary: `${params.player.displayName} menjawab BETUL (+${pts} poin)!`,
+      stealActive: false,
+      revealSummary: `${params.player.displayName} ${isSteal ? 'MEREBUT POIN' : 'menjawab BETUL'} (+${pts} poin)${isDoubleRound ? ' [2×]' : ''}!`.slice(0, 240),
       updatedAtMs: now,
     });
     return;
   }
 
-  // Wrong answer: reset their streak, block them from buzzing again this round, check next buzzer or reopen
+  // Wrong answer: reset streak, optionally deduct life in survival_family, block them, check next buzzer or reopen
   const nextBlocked = Array.from(
     new Set([...(params.room.buzzerBlockedIds || []), params.room.buzzerWinnerId].filter(Boolean))
   );
   if (params.player) {
-    await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
+    const patch: Record<string, unknown> = {
       streak: 0,
+      activeDoublePoints: false,
       updatedAtMs: now,
-    }).catch(() => {});
+    };
+    if (params.room.gameVariant === 'survival_family') {
+      const nextLives = Math.max(0, (params.player.lives ?? params.room.maxLives ?? 3) - 1);
+      patch.lives = nextLives;
+      patch.eliminated = nextLives === 0;
+    }
+    await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), patch).catch(() => {});
   }
   const nextBuzzer = pickFirstBuzzer(params.allBuzzes, nextBlocked);
+  const activateSteal = params.room.gameVariant === 'steal';
   if (nextBuzzer) {
     await updateDoc(doc(db, 'family_rooms', code), {
       phase: 'buzzed',
@@ -444,7 +581,10 @@ export async function judgeBuzzerWinner(params: {
       buzzerWinnerAvatar: nextBuzzer.avatarId,
       buzzerWinnerAtMs: nextBuzzer.buzzedAtMs,
       buzzerBlockedIds: nextBlocked,
-      revealSummary: `Jawaban sebelumnya salah — lanjut ke ${nextBuzzer.displayName}!`,
+      stealActive: activateSteal,
+      revealSummary: activateSteal
+        ? `SALAH! Giliran REBUT POIN (+40 bonus) untuk ${nextBuzzer.displayName}!`
+        : `Jawaban sebelumnya salah — lanjut ke ${nextBuzzer.displayName}!`,
       updatedAtMs: now,
     });
   } else {
@@ -455,7 +595,10 @@ export async function judgeBuzzerWinner(params: {
       buzzerWinnerAvatar: '',
       buzzerWinnerAtMs: 0,
       buzzerBlockedIds: nextBlocked,
-      revealSummary: `Jawaban salah! Bel kembali dibuka untuk pemain lain.`,
+      stealActive: activateSteal,
+      revealSummary: activateSteal
+        ? `SALAH! REBUT POIN (+40 bonus) dibuka untuk pemain lain!`
+        : `Jawaban salah! Bel kembali dibuka untuk pemain lain.`,
       updatedAtMs: now,
     });
   }
@@ -470,8 +613,77 @@ export async function scoreAndRevealMcqOrTyping(params: {
   const code = normalizeRoomCode(params.room.code);
   const now = Date.now();
   const roundAnswers = params.answers.filter((a) => a.roundIndex === params.room.currentIndex);
+  const isDoubleRound = isDoublePointsRound({
+    roundIndex: params.room.currentIndex,
+    questionCount: params.room.questionCount,
+    doublePointsFinal: params.room.doublePointsFinal,
+    gameVariant: params.room.gameVariant,
+  });
+
+  // Special handling for Estimate ("Tebak Dekat") mode
+  if (
+    params.room.currentRoundMode === 'estimate' &&
+    typeof params.room.currentQuestionNumericAnswer === 'number'
+  ) {
+    const target = params.room.currentQuestionNumericAnswer;
+    const ranked = scoreClosestEstimateGuesses({ target, answers: roundAnswers });
+    const rankMap = new Map(ranked.map((r) => [r.playerId, r]));
+    const correctIds: string[] = [];
+    const winners: string[] = [];
+    for (const player of params.players) {
+      const hit = rankMap.get(player.id);
+      if (hit) {
+        const usedDouble = Boolean(player.activeDoublePoints);
+        let pts = hit.points;
+        if (isDoubleRound) pts *= 2;
+        if (usedDouble) pts *= 2;
+        const isExactOrTop = hit.rank === 1 || hit.diff === 0;
+        const nextStreak = isExactOrTop ? player.streak + 1 : 0;
+        await updateDoc(doc(db, 'family_rooms', code, 'players', player.id), {
+          score: Math.min(100000, player.score + pts),
+          correctCount: Math.min(30, player.correctCount + (isExactOrTop ? 1 : 0)),
+          streak: Math.min(30, nextStreak),
+          maxStreak: Math.min(30, Math.max(player.maxStreak || 0, nextStreak)),
+          activeDoublePoints: false,
+          updatedAtMs: now,
+        }).catch(() => {});
+        if (isExactOrTop) correctIds.push(player.id);
+        winners.push(`#${hit.rank} ${player.displayName}: ${hit.guess} (+${pts})`);
+      } else {
+        const patch: Record<string, unknown> = { streak: 0, activeDoublePoints: false, updatedAtMs: now };
+        if (params.room.gameVariant === 'survival_family') {
+          const nextLives = Math.max(0, (player.lives ?? params.room.maxLives ?? 3) - 1);
+          patch.lives = nextLives;
+          patch.eliminated = nextLives === 0;
+        }
+        await updateDoc(doc(db, 'family_rooms', code, 'players', player.id), patch).catch(() => {});
+      }
+    }
+    await updateDoc(doc(db, 'family_rooms', code), {
+      phase: 'reveal',
+      roundCorrectIds: correctIds,
+      revealSummary:
+        winners.length > 0
+          ? `Target ${target}${params.room.currentQuestionNumericUnit ? ` ${params.room.currentQuestionNumericUnit}` : ''} · ${winners.slice(0, 3).join(', ')}`.slice(0, 240)
+          : `Target: ${target}. Belum ada tebakan masuk.`,
+      updatedAtMs: now,
+    });
+    return;
+  }
+
+  const effectiveDur =
+    params.room.durationSec > 0 ? params.room.durationSec + (params.room.bonusTimeSec || 0) : 0;
   const correctIds: string[] = [];
   const winners: string[] = [];
+  let fastestPlayerId = '';
+  let fastestTime = Number.POSITIVE_INFINITY;
+  for (const a of roundAnswers) {
+    const isOk = a.isAutoCorrect || Boolean(params.overrideApprovedIds?.has(a.playerId));
+    if (isOk && a.submittedAtMs < fastestTime) {
+      fastestTime = a.submittedAtMs;
+      fastestPlayerId = a.playerId;
+    }
+  }
 
   for (const player of params.players) {
     const ans = roundAnswers.find((a) => a.playerId === player.id);
@@ -480,25 +692,39 @@ export async function scoreAndRevealMcqOrTyping(params: {
       (ans!.isAutoCorrect || Boolean(params.overrideApprovedIds?.has(player.id)));
     if (isCorrect && ans) {
       const elapsedSec = Math.max(0, (ans.submittedAtMs - params.room.roundStartedAtMs) / 1000);
-      const pts = computeFamilyPoints({
+      const usedDouble = Boolean(ans.usedDoublePoints || player.activeDoublePoints);
+      const pts = computeFamilyPointsV2({
         mode: params.room.currentRoundMode,
-        durationSec: params.room.durationSec,
+        durationSec: effectiveDur,
         elapsedSec,
         streakBefore: player.streak,
+        isDoubleRound,
+        usedDoublePowerUp: usedDouble,
       });
+      const nextStreak = player.streak + 1;
       await updateDoc(doc(db, 'family_rooms', code, 'players', player.id), {
-        score: player.score + pts,
-        correctCount: player.correctCount + 1,
-        streak: player.streak + 1,
+        score: Math.min(100000, player.score + pts),
+        correctCount: Math.min(30, player.correctCount + 1),
+        streak: Math.min(30, nextStreak),
+        maxStreak: Math.min(30, Math.max(player.maxStreak || 0, nextStreak)),
+        fastCount: Math.min(30, (player.fastCount || 0) + (player.id === fastestPlayerId ? 1 : 0)),
+        activeDoublePoints: false,
         updatedAtMs: now,
       }).catch(() => {});
       correctIds.push(player.id);
       winners.push(`${player.displayName} (+${pts})`);
-    } else if (player.streak > 0) {
-      await updateDoc(doc(db, 'family_rooms', code, 'players', player.id), {
+    } else {
+      const patch: Record<string, unknown> = {
         streak: 0,
+        activeDoublePoints: false,
         updatedAtMs: now,
-      }).catch(() => {});
+      };
+      if (params.room.gameVariant === 'survival_family' && !player.eliminated) {
+        const nextLives = Math.max(0, (player.lives ?? params.room.maxLives ?? 3) - 1);
+        patch.lives = nextLives;
+        patch.eliminated = nextLives === 0;
+      }
+      await updateDoc(doc(db, 'family_rooms', code, 'players', player.id), patch).catch(() => {});
     }
   }
 
@@ -507,7 +733,7 @@ export async function scoreAndRevealMcqOrTyping(params: {
     roundCorrectIds: correctIds,
     revealSummary:
       winners.length > 0
-        ? `Benar: ${winners.slice(0, 4).join(', ')}${winners.length > 4 ? ` +${winners.length - 4} lainnya` : ''}`
+        ? `Benar${isDoubleRound ? ' [2×]' : ''}: ${winners.slice(0, 4).join(', ')}${winners.length > 4 ? ` +${winners.length - 4} lainnya` : ''}`.slice(0, 240)
         : 'Belum ada jawaban benar di ronde ini.',
     updatedAtMs: now,
   });
@@ -520,21 +746,30 @@ export async function awardLateOverridePoint(params: {
   const code = normalizeRoomCode(params.room.code);
   if (params.room.roundCorrectIds?.includes(params.player.id)) return;
   const now = Date.now();
-  const pts = computeFamilyPoints({
+  const isDoubleRound = isDoublePointsRound({
+    roundIndex: params.room.currentIndex,
+    questionCount: params.room.questionCount,
+    doublePointsFinal: params.room.doublePointsFinal,
+    gameVariant: params.room.gameVariant,
+  });
+  const pts = computeFamilyPointsV2({
     mode: params.room.currentRoundMode,
     durationSec: 0,
     elapsedSec: 0,
     streakBefore: params.player.streak,
+    isDoubleRound,
   });
+  const nextStreak = params.player.streak + 1;
   await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
-    score: params.player.score + pts,
-    correctCount: params.player.correctCount + 1,
-    streak: params.player.streak + 1,
+    score: Math.min(100000, params.player.score + pts),
+    correctCount: Math.min(30, params.player.correctCount + 1),
+    streak: Math.min(30, nextStreak),
+    maxStreak: Math.min(30, Math.max(params.player.maxStreak || 0, nextStreak)),
     updatedAtMs: now,
   });
   await updateDoc(doc(db, 'family_rooms', code), {
     roundCorrectIds: [...(params.room.roundCorrectIds || []), params.player.id],
-    revealSummary: `${params.player.displayName} disetujui BETUL lewat voting (+${pts} poin)!`,
+    revealSummary: `${params.player.displayName} disetujui BETUL lewat voting (+${pts} poin)!`.slice(0, 240),
     updatedAtMs: now,
   });
 }
@@ -542,27 +777,28 @@ export async function awardLateOverridePoint(params: {
 export async function revealCurrentFamilyRound(roomCode: string, summary?: string): Promise<void> {
   await updateDoc(doc(db, 'family_rooms', normalizeRoomCode(roomCode)), {
     phase: 'reveal',
-    revealSummary: summary || 'Jawaban resmi ditampilkan di layar TV.',
+    revealSummary: (summary || 'Jawaban resmi ditampilkan di layar TV.').slice(0, 240),
     updatedAtMs: Date.now(),
   });
 }
 
-export async function advanceFamilyRound(room: FamilyRoom): Promise<void> {
+export async function advanceFamilyRound(
+  room: FamilyRoom,
+  questionPool?: Question[]
+): Promise<void> {
   const code = normalizeRoomCode(room.code);
   const nextIndex = room.currentIndex + 1;
   const now = Date.now();
   if (nextIndex >= room.questionCount) {
-    await updateDoc(doc(db, 'family_rooms', code), {
-      phase: 'finished',
-      updatedAtMs: now,
-    });
+    await finishFamilyRoom(code, room);
     return;
   }
   await clearRoundSubcollections(code);
+  const { roundMode, extra } = buildRoundQuestionMeta(room, nextIndex, questionPool);
   await updateDoc(doc(db, 'family_rooms', code), {
     phase: 'question',
     currentIndex: nextIndex,
-    currentRoundMode: pickRoundAnswerMode(room.answerMode, nextIndex),
+    currentRoundMode: roundMode,
     buzzerWinnerId: '',
     buzzerWinnerName: '',
     buzzerWinnerAvatar: '',
@@ -571,15 +807,162 @@ export async function advanceFamilyRound(room: FamilyRoom): Promise<void> {
     roundCorrectIds: [],
     revealSummary: '',
     roundStartedAtMs: now,
+    paused: false,
+    bonusTimeSec: 0,
+    stealActive: false,
+    updatedAtMs: now,
+    ...extra,
+  });
+}
+
+export async function finishFamilyRoom(roomCode: string, roomOpt?: FamilyRoom): Promise<void> {
+  const code = normalizeRoomCode(roomCode);
+  const now = Date.now();
+  let awardSummary = '';
+  try {
+    const playersSnap = await getDocs(collection(db, 'family_rooms', code, 'players'));
+    const players = sortFamilyPlayers(playersSnap.docs.map((d) => d.data() as FamilyPlayer));
+    const awards = computeFamilyAwards(players);
+    if (awards.length > 0) {
+      awardSummary = awards.map((a) => `${a.emoji} ${a.label}: ${a.playerName}`).join(' · ').slice(0, 400);
+    }
+    if (roomOpt && players.length > 0) {
+      saveFamilyHistory({
+        roomCode: code,
+        title: roomOpt.title,
+        gameVariant: roomOpt.gameVariant || 'classic',
+        answerMode: roomOpt.answerMode,
+        winnerName: players[0].displayName,
+        winnerScore: players[0].score,
+        playerCount: players.length,
+        questionCount: roomOpt.questionCount,
+        finishedAtMs: now,
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+  await updateDoc(doc(db, 'family_rooms', code), {
+    phase: 'finished',
+    paused: false,
+    ...(awardSummary ? { awardSummary } : {}),
     updatedAtMs: now,
   });
 }
 
-export async function finishFamilyRoom(roomCode: string): Promise<void> {
-  await updateDoc(doc(db, 'family_rooms', normalizeRoomCode(roomCode)), {
-    phase: 'finished',
+export async function toggleFamilyPause(room: FamilyRoom): Promise<void> {
+  const code = normalizeRoomCode(room.code);
+  const now = Date.now();
+  const nextPaused = !room.paused;
+  if (nextPaused) {
+    await updateDoc(doc(db, 'family_rooms', code), {
+      paused: true,
+      pausedAtMs: now,
+      updatedAtMs: now,
+    });
+  } else {
+    const pausedMs = room.pausedAtMs ? Math.max(0, now - room.pausedAtMs) : 0;
+    await updateDoc(doc(db, 'family_rooms', code), {
+      paused: false,
+      pausedAtMs: 0,
+      roundStartedAtMs: (room.roundStartedAtMs || now) + pausedMs,
+      updatedAtMs: now,
+    });
+  }
+}
+
+export async function addFamilyBonusTime(room: FamilyRoom, extraSec = 10): Promise<void> {
+  const code = normalizeRoomCode(room.code);
+  const nextBonus = Math.max(0, Math.min(180, (room.bonusTimeSec || 0) + extraSec));
+  await updateDoc(doc(db, 'family_rooms', code), {
+    bonusTimeSec: nextBonus,
     updatedAtMs: Date.now(),
   });
+}
+
+export async function adjustFamilyPlayerScore(params: {
+  roomCode: string;
+  player: FamilyPlayer;
+  delta: number;
+}): Promise<void> {
+  const code = normalizeRoomCode(params.roomCode);
+  const nextScore = Math.max(0, Math.min(100000, params.player.score + Math.round(params.delta)));
+  await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
+    score: nextScore,
+    updatedAtMs: Date.now(),
+  });
+}
+
+export async function assignFamilyPlayerTeam(params: {
+  roomCode: string;
+  playerId: string;
+  teamId: FamilyTeamId;
+}): Promise<void> {
+  await updateDoc(
+    doc(db, 'family_rooms', normalizeRoomCode(params.roomCode), 'players', params.playerId),
+    {
+      teamId: params.teamId,
+      updatedAtMs: Date.now(),
+    }
+  );
+}
+
+export async function useFamilyPowerUp(params: {
+  room: FamilyRoom;
+  player: FamilyPlayer;
+  powerUp: FamilyPowerUpId;
+  questionPool?: Question[];
+}): Promise<void> {
+  const code = normalizeRoomCode(params.room.code);
+  const already = params.player.usedPowerUps || [];
+  if (already.includes(params.powerUp)) return;
+  const nextUsed = [...already, params.powerUp].slice(0, 4);
+  const now = Date.now();
+  await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
+    usedPowerUps: nextUsed,
+    ...(params.powerUp === 'double' ? { activeDoublePoints: true } : {}),
+    updatedAtMs: now,
+  });
+  if (params.powerUp === 'freeze') {
+    await addFamilyBonusTime(params.room, 10);
+  } else if (params.powerUp === 'skip') {
+    await advanceFamilyRound(params.room, params.questionPool);
+  }
+}
+
+export async function sendFamilyReaction(params: {
+  roomCode: string;
+  playerId: string;
+  senderName: string;
+  emoji: FamilyReactionEmoji;
+}): Promise<void> {
+  if (!FAMILY_ALLOWED_REACTIONS.includes(params.emoji)) return;
+  const code = normalizeRoomCode(params.roomCode);
+  const reactionId = `rx_${Date.now()}_${randomToken(6)}`.slice(0, 32);
+  await setDoc(doc(db, 'family_rooms', code, 'reactions', reactionId), {
+    id: reactionId,
+    playerId: params.playerId.slice(0, 64),
+    senderName: sanitizeFamilyName(params.senderName),
+    emoji: params.emoji,
+    createdAtMs: Date.now(),
+  } as FamilyReaction);
+}
+
+export function subscribeFamilyReactions(
+  roomCode: string,
+  onUpdate: (reactions: FamilyReaction[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'family_rooms', normalizeRoomCode(roomCode), 'reactions'),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as FamilyReaction)
+        .sort((a, b) => a.createdAtMs - b.createdAtMs)
+        .slice(-18);
+      onUpdate(list);
+    },
+    () => onUpdate([])
+  );
 }
 
 export function buildFamilyJoinUrl(roomCode: string): string {

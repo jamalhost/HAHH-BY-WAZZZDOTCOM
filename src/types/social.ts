@@ -316,6 +316,7 @@ export interface BroadcastPlayerView {
   combo: number;
   answeredCurrent: boolean;
   lastAnswerCorrect?: boolean;
+  photoUrl?: string;
 }
 
 export interface BroadcastSession {

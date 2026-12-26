@@ -27,6 +27,9 @@ import {
   toggleArcadePlayerReady,
   updateArcadeMatchState,
 } from '../../lib/arcadeService';
+import { AvatarBadge } from '../AvatarBadge';
+import { PlayerTitleBadge } from '../PlayerTitleBadge';
+import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
 
 interface ArcadePartyLobbyProps {
   game: ArcadeGameDef;
@@ -297,6 +300,7 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
 
   const isHost = Boolean(myUid && match.hostUid === myUid);
   const players = Object.values(match.players).sort((a, b) => (b.score || 0) - (a.score || 0));
+  const avatarMap = usePlayerAvatars(players.map((p) => p.uid));
   const myPlayer = myUid ? match.players[myUid] : undefined;
   const allFinishedRound =
     match.playerUids.length > 0 &&
@@ -506,16 +510,24 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
                   className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 px-3 py-2 text-xs"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-display font-extrabold text-[#FACC15] w-5">
+                    <span className="font-display font-extrabold text-[#FACC15] w-5 shrink-0">
                       #{idx + 1}
                     </span>
+                    <AvatarBadge
+                      avatarId={p.avatarId || 'petir'}
+                      photoUrl={avatarMap[p.uid]}
+                      size="sm"
+                    />
                     <div className="min-w-0">
-                      <p className="font-bold truncate flex items-center gap-1">
-                        {p.displayName}
-                        {p.uid === match.hostUid && (
-                          <Crown className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
-                        )}
-                      </p>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <p className="font-bold truncate flex items-center gap-1">
+                          {p.displayName}
+                          {p.uid === match.hostUid && (
+                            <Crown className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+                          )}
+                        </p>
+                        <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                      </div>
                       <p className="text-[10px] text-slate-400">
                         {match.status === 'waiting'
                           ? p.ready

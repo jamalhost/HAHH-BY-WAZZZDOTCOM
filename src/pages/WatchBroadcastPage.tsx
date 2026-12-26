@@ -24,6 +24,7 @@ import { BroadcastSession, RoomChatMessage } from '../types/social';
 import {
   FamilyAnswer,
   FamilyPlayer,
+  FamilyReaction,
   FamilyRoom,
   FamilyVote,
 } from '../types/family';
@@ -37,16 +38,27 @@ import {
 import {
   subscribeFamilyAnswers,
   subscribeFamilyPlayers,
+  subscribeFamilyReactions,
   subscribeFamilyRoom,
   subscribeFamilyVotes,
 } from '../lib/familyService';
 import { subscribeRoomMessages } from '../lib/chatService';
 import { auth } from '../lib/firebase';
 import { normalizeRoomCode } from '../game/multiplayer';
-import { sortFamilyPlayers, tallyVotes } from '../game/family';
+import {
+  computeFamilyAwards,
+  computeTeamStandings,
+  FAMILY_GAME_VARIANTS,
+  FAMILY_TEAM_META,
+  isDoublePointsRound,
+  sortFamilyPlayers,
+  tallyVotes,
+} from '../game/family';
 import { playBellSound } from '../game/sound';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { FlagIcon } from '../components/FlagIcon';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 interface WatchBroadcastPageProps {
   roomId: string;
@@ -75,6 +87,7 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
   const [familyPlayers, setFamilyPlayers] = useState<FamilyPlayer[]>([]);
   const [familyAnswers, setFamilyAnswers] = useState<FamilyAnswer[]>([]);
   const [familyVotes, setFamilyVotes] = useState<FamilyVote[]>([]);
+  const [familyReactions, setFamilyReactions] = useState<FamilyReaction[]>([]);
   const [viewerCount, setViewerCount] = useState(0);
   const [chatFeed, setChatFeed] = useState<RoomChatMessage[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -122,10 +135,12 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
     const u1 = subscribeFamilyPlayers(activeCode, setFamilyPlayers);
     const u2 = subscribeFamilyAnswers(activeCode, setFamilyAnswers);
     const u3 = subscribeFamilyVotes(activeCode, setFamilyVotes);
+    const u4 = subscribeFamilyReactions(activeCode, setFamilyReactions);
     return () => {
       u1();
       u2();
       u3();
+      u4();
     };
   }, [activeCode, Boolean(familyRoom)]);
 
@@ -142,20 +157,31 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
     }
   }, [familyRoom?.currentIndex, familyRoom?.buzzerWinnerId, familyRoom?.buzzerWinnerAtMs, soundEnabled]);
 
-  // Countdown ticker for Family TV mode
+  // Countdown ticker for Family TV mode (respects pause & bonusTimeSec)
   useEffect(() => {
     if (!familyRoom || familyRoom.phase !== 'question' || familyRoom.durationSec <= 0) {
-      setRemainingFamilySec(familyRoom?.durationSec ?? 0);
+      const eff =
+        familyRoom && familyRoom.durationSec > 0
+          ? familyRoom.durationSec + (familyRoom.bonusTimeSec || 0)
+          : 0;
+      setRemainingFamilySec(eff);
+      return;
+    }
+    const effDuration = familyRoom.durationSec + (familyRoom.bonusTimeSec || 0);
+    if (familyRoom.paused) {
+      const refNow = familyRoom.pausedAtMs || Date.now();
+      const elapsed = Math.max(0, (refNow - familyRoom.roundStartedAtMs) / 1000);
+      setRemainingFamilySec(Math.max(0, Math.ceil(effDuration - elapsed)));
       return;
     }
     const tick = () => {
       const elapsed = Math.max(0, (Date.now() - familyRoom.roundStartedAtMs) / 1000);
-      setRemainingFamilySec(Math.max(0, Math.ceil(familyRoom.durationSec - elapsed)));
+      setRemainingFamilySec(Math.max(0, Math.ceil(effDuration - elapsed)));
     };
     tick();
     const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
-  }, [familyRoom?.phase, familyRoom?.durationSec, familyRoom?.roundStartedAtMs]);
+  }, [familyRoom?.phase, familyRoom?.durationSec, familyRoom?.bonusTimeSec, familyRoom?.roundStartedAtMs, familyRoom?.paused, familyRoom?.pausedAtMs]);
 
   // Guard room_messages subscription: only subscribe when authenticated to avoid permission-denied on login-free TVs
   useEffect(() => {
@@ -217,6 +243,10 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
   }, [session?.players]);
 
   const sortedFamily = useMemo(() => sortFamilyPlayers(familyPlayers), [familyPlayers]);
+  const avatarMap = usePlayerAvatars([
+    ...familyPlayers.map((p) => p.uid),
+    ...sortedPlayers.map((p) => p.uid),
+  ]);
 
   const currentFamilyQuestion = useMemo(() => {
     if (!familyRoom) return null;
@@ -304,18 +334,45 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
       ? tallyVotes(familyVotes, familyRoom.buzzerWinnerId, familyRoom.currentIndex)
       : { yes: 0, no: 0, total: 0, verdict: 'tie' as const };
     const roundAnswers = familyAnswers.filter((a) => a.roundIndex === familyRoom.currentIndex);
+    const variantMeta = FAMILY_GAME_VARIANTS.find((v) => v.id === (familyRoom.gameVariant || 'classic'));
+    const isDoubleNow = isDoublePointsRound({
+      roundIndex: familyRoom.currentIndex,
+      questionCount: familyRoom.questionCount,
+      doublePointsFinal: familyRoom.doublePointsFinal,
+      gameVariant: familyRoom.gameVariant,
+    });
+    const teamStandings = computeTeamStandings(familyPlayers, familyRoom.teamCount || 2);
+    const awards = computeFamilyAwards(sortedFamily);
+    const recentRx = familyReactions.filter((r) => r.createdAtMs >= Date.now() - 6000).slice(-6);
     const roundLabel =
       familyRoom.currentRoundMode === 'buzzer'
         ? '🔔 Tombol Bel (Jawab Lisan + Voting)'
         : familyRoom.currentRoundMode === 'typing'
           ? '⌨️ Jawab dengan Ngetik'
-          : '🅰️ Pilihan Ganda';
+          : familyRoom.currentRoundMode === 'estimate'
+            ? '🎯 Tebak Dekat (Angka)'
+            : familyRoom.currentRoundMode === 'truefalse'
+              ? '✅ Benar / Salah Kilat'
+              : '🅰️ Pilihan Ganda';
 
     return (
       <div
         ref={containerRef}
-        className="min-h-screen bg-[#0B1120] text-white flex flex-col justify-between p-4 sm:p-8 select-none"
+        className="relative min-h-screen bg-[#0B1120] text-white flex flex-col justify-between p-4 sm:p-8 select-none overflow-hidden"
       >
+        {recentRx.length > 0 && (
+          <div className="pointer-events-none fixed bottom-6 right-6 z-40 flex flex-col items-end gap-1.5">
+            {recentRx.map((rx) => (
+              <div
+                key={rx.id}
+                className="rounded-2xl bg-[#111827]/90 border border-white/20 px-3.5 py-2 text-base font-bold text-white shadow-xl flex items-center gap-2 animate-bounce"
+              >
+                <span className="text-2xl">{rx.emoji}</span>
+                <span className="text-xs text-slate-200 max-w-[120px] truncate">{rx.senderName}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
             <button
@@ -396,8 +453,13 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                     key={p.id}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/10 border border-white/15 font-bold"
                   >
-                    <AvatarBadge avatarId={p.avatarId} size="sm" />
-                    {p.displayName}
+                    <AvatarBadge
+                      avatarId={p.avatarId}
+                      photoUrl={(p.uid ? avatarMap[p.uid] : null) || p.photoUrl || null}
+                      size="sm"
+                    />
+                    <span>{p.displayName}</span>
+                    {p.uid && <PlayerTitleBadge uid={p.uid} />}
                   </span>
                 ))}
               </div>
@@ -420,19 +482,61 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   >
                     <Trophy className="w-8 h-8 mx-auto mb-2" />
                     <p className="text-xs font-extrabold uppercase">Peringkat #{idx + 1}</p>
-                    <p className="font-display font-extrabold text-2xl mt-1 truncate">{p.displayName}</p>
+                    <div className="mt-2 flex flex-col items-center gap-1">
+                      <AvatarBadge
+                        avatarId={p.avatarId}
+                        photoUrl={(p.uid ? avatarMap[p.uid] : null) || p.photoUrl || null}
+                        size="lg"
+                      />
+                      <p className="font-display font-extrabold text-2xl truncate max-w-full">{p.displayName}</p>
+                      {p.uid && <PlayerTitleBadge uid={p.uid} />}
+                    </div>
                     <p className="font-display font-extrabold text-4xl mt-2">{p.score}</p>
                   </div>
                 ))}
               </div>
+              {awards.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-4xl">
+                  {awards.map((aw) => (
+                    <div key={aw.id} className="rounded-2xl bg-white/10 border border-white/15 p-3">
+                      <p className="text-2xl">{aw.emoji}</p>
+                      <p className="text-[11px] font-extrabold uppercase text-[#FACC15] mt-1">{aw.label}</p>
+                      <p className="font-display font-extrabold text-sm truncate">{aw.playerName}</p>
+                      <p className="text-[11px] text-slate-300">{aw.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <>
               <div className="lg:col-span-8 flex flex-col justify-between rounded-3xl bg-gradient-to-br from-slate-900 to-[#111827] border-2 border-white/15 p-6 sm:p-8 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FACC15]">
-                    Soal {familyRoom.currentIndex + 1} / {familyRoom.questionCount} · {roundLabel}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FACC15]">
+                      Soal {familyRoom.currentIndex + 1} / {familyRoom.questionCount} · {roundLabel}
+                    </span>
+                    {variantMeta && (
+                      <span className="rounded-lg bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
+                        {variantMeta.emoji} {variantMeta.label}
+                      </span>
+                    )}
+                    {isDoubleNow && (
+                      <span className="rounded-lg bg-[#FF5C8A] text-white px-2.5 py-0.5 text-[11px] font-extrabold animate-pulse">
+                        2× POIN
+                      </span>
+                    )}
+                    {familyRoom.stealActive && (
+                      <span className="rounded-lg bg-[#A855F7] text-white px-2.5 py-0.5 text-[11px] font-extrabold">
+                        ⚡ REBUT +40
+                      </span>
+                    )}
+                    {familyRoom.paused && (
+                      <span className="rounded-lg bg-amber-400 text-[#111827] px-2.5 py-0.5 text-[11px] font-extrabold">
+                        ⏸ JEDA
+                      </span>
+                    )}
+                  </div>
                   <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-[#2563EB] text-white font-display font-extrabold text-xl sm:text-2xl">
                     <Clock className="w-5 h-5" />
                     {familyRoom.durationSec > 0 ? `${remainingFamilySec}d` : '∞'}
@@ -448,6 +552,16 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   <h2 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl leading-tight">
                     {currentFamilyQuestion?.question || 'Memuat pertanyaan…'}
                   </h2>
+                  {familyRoom.currentRoundMode === 'truefalse' && familyRoom.currentQuestionStatement && (
+                    <div className="inline-block rounded-2xl bg-[#2563EB]/30 border-2 border-[#FACC15] px-6 py-3 text-xl sm:text-3xl font-display font-extrabold text-[#FACC15]">
+                      {familyRoom.currentQuestionStatement}
+                    </div>
+                  )}
+                  {familyRoom.currentRoundMode === 'estimate' && familyRoom.phase !== 'reveal' && (
+                    <p className="text-sm font-bold text-sky-300">
+                      🎯 Tebak angka sedekat mungkin dari HP{familyRoom.currentQuestionNumericUnit ? ` (satuan: ${familyRoom.currentQuestionNumericUnit})` : ''}!
+                    </p>
+                  )}
                 </div>
 
                 {(familyRoom.phase === 'buzzed' || familyRoom.phase === 'voting') &&
@@ -456,9 +570,22 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                       <p className="text-xs font-extrabold uppercase tracking-widest flex items-center justify-center gap-2">
                         <BellRing className="w-4 h-4 animate-bounce" /> PALING CEPAT MENEKAN BEL!
                       </p>
-                      <p className="font-display font-extrabold text-3xl sm:text-5xl">
-                        {familyRoom.buzzerWinnerName}
-                      </p>
+                      {(() => {
+                        const buzzP = familyPlayers.find((fp) => fp.id === familyRoom.buzzerWinnerId);
+                        return (
+                          <div className="flex items-center justify-center gap-3 flex-wrap">
+                            <AvatarBadge
+                              avatarId={buzzP?.avatarId || familyRoom.buzzerWinnerAvatar || 'petir'}
+                              photoUrl={(buzzP?.uid ? avatarMap[buzzP.uid] : null) || buzzP?.photoUrl || null}
+                              size="md"
+                            />
+                            <p className="font-display font-extrabold text-3xl sm:text-5xl">
+                              {familyRoom.buzzerWinnerName}
+                            </p>
+                            {buzzP?.uid && <PlayerTitleBadge uid={buzzP.uid} />}
+                          </div>
+                        );
+                      })()}
                       <p className="text-sm font-bold">
                         Silakan jawab lisan sekarang — pemain lain vote Betul / Salah di HP!
                       </p>
@@ -509,14 +636,21 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                     </div>
                   )}
 
-                {familyRoom.currentRoundMode === 'typing' && roundAnswers.length > 0 && (
+                {(familyRoom.currentRoundMode === 'typing' || familyRoom.currentRoundMode === 'estimate' || familyRoom.currentRoundMode === 'truefalse') && roundAnswers.length > 0 && (
                   <div className="flex flex-wrap justify-center gap-2">
                     {roundAnswers.map((a) => (
                       <span
                         key={a.playerId}
                         className="px-3.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs sm:text-sm font-bold"
                       >
-                        {a.displayName}: {familyRoom.phase === 'reveal' ? `"${a.typedText}"` : 'Sudah kirim ✓'}
+                        {a.displayName}:{' '}
+                        {familyRoom.phase === 'reveal'
+                          ? a.roundMode === 'typing'
+                            ? `"${a.typedText}"`
+                            : a.roundMode === 'estimate'
+                              ? `${a.numericGuess}`
+                              : a.tfChoice ? 'BENAR' : 'SALAH'
+                          : 'Sudah kirim ✓'}
                       </span>
                     ))}
                   </div>
@@ -527,6 +661,19 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                 <p className="font-display font-extrabold text-lg text-[#FACC15] flex items-center gap-2">
                   <Trophy className="w-5 h-5" /> Skor Keluarga
                 </p>
+                {familyRoom.gameVariant === 'team' && (
+                  <div className="grid grid-cols-2 gap-2 pb-1">
+                    {teamStandings.map((t) => (
+                      <div key={t.teamId} className="rounded-xl bg-white/5 border border-white/15 px-3 py-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold truncate flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full inline-block shrink-0" style={{ backgroundColor: t.color }} />
+                          {t.label.replace('Tim ', '')}
+                        </span>
+                        <span className="font-display font-extrabold text-sm">{t.score}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="space-y-2.5">
                   {sortedFamily.map((p, idx) => (
                     <div
@@ -535,15 +682,37 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                         idx === 0
                           ? 'bg-[#2563EB]/30 border-[#FACC15]'
                           : 'bg-white/5 border-white/10'
-                      }`}
+                      } ${p.eliminated ? 'opacity-50' : ''}`}
                     >
                       <span className="font-display font-extrabold text-xl w-7 text-center text-[#FACC15]">
                         {idx + 1}
                       </span>
-                      <AvatarBadge avatarId={p.avatarId} size="sm" />
+                      <AvatarBadge
+                        avatarId={p.avatarId}
+                        photoUrl={(p.uid ? avatarMap[p.uid] : null) || p.photoUrl || null}
+                        size="sm"
+                      />
                       <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-base truncate">{p.displayName}</p>
-                        <p className="text-xs text-slate-400">{p.correctCount} benar</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-extrabold text-base truncate flex items-center gap-1.5">
+                            {p.teamId && (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                                style={{ backgroundColor: FAMILY_TEAM_META[p.teamId]?.color || '#fff' }}
+                              />
+                            )}
+                            <span className="truncate">{p.displayName}</span>
+                          </p>
+                          {p.uid && <PlayerTitleBadge uid={p.uid} />}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          {p.correctCount} benar
+                          {familyRoom.gameVariant === 'survival_family' && (
+                            <span className="ml-1.5">
+                              {'❤️'.repeat(Math.max(0, p.lives ?? familyRoom.maxLives ?? 3)) || '💀'}
+                            </span>
+                          )}
+                        </p>
                       </div>
                       <span className="font-display font-extrabold text-2xl">{p.score}</span>
                     </div>
@@ -705,7 +874,15 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                 >
                   <Trophy className="w-8 h-8 mx-auto mb-2" />
                   <p className="text-xs font-extrabold uppercase">Peringkat #{idx + 1}</p>
-                  <p className="font-display font-extrabold text-2xl mt-1 truncate">{p.displayName}</p>
+                  <div className="mt-2 flex flex-col items-center gap-1">
+                    <AvatarBadge
+                      avatarId={p.avatarId}
+                      photoUrl={avatarMap[p.uid] || p.photoUrl || null}
+                      size="lg"
+                    />
+                    <p className="font-display font-extrabold text-2xl truncate max-w-full">{p.displayName}</p>
+                    <PlayerTitleBadge uid={p.uid} />
+                  </div>
                   <p className="font-display font-extrabold text-4xl mt-2">
                     {p.score.toLocaleString('id-ID')}
                   </p>
@@ -782,9 +959,16 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                         <span className="font-display font-extrabold text-xl w-7 text-center text-[#FACC15]">
                           {idx + 1}
                         </span>
-                        <AvatarBadge avatarId={p.avatarId} size="sm" />
+                        <AvatarBadge
+                          avatarId={p.avatarId}
+                          photoUrl={avatarMap[p.uid] || p.photoUrl || null}
+                          size="sm"
+                        />
                         <div className="min-w-0 flex-1">
-                          <p className="font-extrabold text-base sm:text-lg truncate">{p.displayName}</p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-extrabold text-base sm:text-lg truncate">{p.displayName}</p>
+                            <PlayerTitleBadge uid={p.uid} />
+                          </div>
                           <p className="text-xs text-slate-400">
                             {p.correctCount} benar · {p.combo}x combo
                           </p>

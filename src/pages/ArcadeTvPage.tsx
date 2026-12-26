@@ -46,6 +46,9 @@ import { XoBoardView } from '../components/arcade/XoGame';
 import { ConnectBoardView } from '../components/arcade/ConnectGame';
 import { CheckersBoardView } from '../components/arcade/CheckersGame';
 import { TvLiveExtraBoard } from '../components/arcade/TvLiveBoards';
+import { AvatarBadge } from '../components/AvatarBadge';
+import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 
 interface ArcadeTvPageProps {
   broadcastId: string;
@@ -170,6 +173,18 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
       window.clearInterval(hb);
     };
   }, [broadcast?.id, broadcast?.matchId, broadcast?.chatEnabled, isLocked]);
+
+  const tvPlayerUids = useMemo(() => {
+    const out: string[] = [];
+    if (match?.players) {
+      for (const p of Object.values(match.players)) out.push(p.uid);
+    }
+    if (Array.isArray(broadcast?.livePlayers)) {
+      for (const p of broadcast.livePlayers) out.push(p.uid);
+    }
+    return out;
+  }, [match?.players, broadcast?.livePlayers]);
+  const avatarMap = usePlayerAvatars(tvPlayerUids);
 
   const toggleFullscreen = async () => {
     try {
@@ -629,12 +644,29 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
           {players.map((p, i) => (
             <div
               key={p.uid}
-              className="rounded-2xl bg-slate-900 border border-slate-700 px-4 py-3 flex items-center justify-between"
+              className="rounded-2xl bg-slate-900 border border-slate-700 px-4 py-3 flex items-center justify-between gap-2"
             >
-              <span className="font-bold text-sm truncate">
-                #{i + 1} {p.displayName}
-              </span>
-              <span className="font-display font-extrabold text-lg text-[#FACC15] tabular-nums">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-display font-extrabold text-sm text-[#FACC15] shrink-0">
+                  #{i + 1}
+                </span>
+                <AvatarBadge
+                  avatarId={
+                    'avatarId' in p && typeof p.avatarId === 'string' && p.avatarId
+                      ? p.avatarId
+                      : 'petir'
+                  }
+                  photoUrl={avatarMap[p.uid]}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="font-bold text-sm truncate">{p.displayName}</span>
+                    <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                  </div>
+                </div>
+              </div>
+              <span className="font-display font-extrabold text-lg text-[#FACC15] tabular-nums shrink-0">
                 {p.score}
               </span>
             </div>
@@ -755,18 +787,32 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                             : 'bg-slate-900 border-slate-800'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="font-bold text-sm truncate">
-                          {p.displayName}
-                          {isTurn && <span className="ml-1.5 text-[10px] text-[#FACC15]">● Giliran</span>}
-                          {isWinner && <span className="ml-1.5 text-[10px] text-emerald-400">★ Menang</span>}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          Seat {p.seat + 1}
-                          {match?.timerControl && match.timerControl !== 'none'
-                            ? ` · ${match.timerControl}`
-                            : ''}
-                        </p>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <AvatarBadge
+                          avatarId={
+                            'avatarId' in p && typeof p.avatarId === 'string' && p.avatarId
+                              ? p.avatarId
+                              : 'petir'
+                          }
+                          photoUrl={avatarMap[p.uid]}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-bold text-sm truncate">
+                              {p.displayName}
+                            </p>
+                            <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
+                            {isTurn && <span className="text-[10px] text-[#FACC15]">● Giliran</span>}
+                            {isWinner && <span className="text-[10px] text-emerald-400">★ Menang</span>}
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Seat {p.seat + 1}
+                            {match?.timerControl && match.timerControl !== 'none'
+                              ? ` · ${match.timerControl}`
+                              : ''}
+                          </p>
+                        </div>
                       </div>
                       <span className="font-display font-extrabold text-base text-[#FACC15] tabular-nums">
                         {p.score}
