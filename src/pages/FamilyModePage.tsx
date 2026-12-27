@@ -1814,7 +1814,11 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                     buzzedByName={room.phase === 'buzzed' ? room.buzzerWinnerName : undefined}
                     onManualPlayPause={
                       isHostAuthorized
-                        ? (playNow) => setFamilyYouTubePlaying(room.code, playNow)
+                        ? (playNow) => {
+                            setFamilyYouTubePlaying(room.code, playNow).catch((err) => {
+                              setYtNotice(err instanceof Error ? err.message : 'Gagal mengatur video.');
+                            });
+                          }
                         : undefined
                     }
                   />
@@ -2017,10 +2021,13 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                               const nextVal = e.target.checked;
                               setYtAllowQueueDraft(nextVal);
                               updateFamilyYouTubeSettings(room.code, {
-                                pointsCorrect: ytPtsCorrectDraft,
-                                pointsWrong: ytPtsWrongDraft,
+                                pointsCorrect: Number.isFinite(ytPtsCorrectDraft) ? ytPtsCorrectDraft : 100,
+                                pointsWrong: Number.isFinite(ytPtsWrongDraft) ? ytPtsWrongDraft : -50,
                                 allowPlayerQueue: nextVal,
-                              }).catch(() => {});
+                              }).catch((err) => {
+                                setYtAllowQueueDraft(!nextVal);
+                                setYtNotice(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
+                              });
                             }}
                             className="w-3.5 h-3.5 accent-red-500"
                           />
@@ -2034,8 +2041,19 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
                     <button
                       type="button"
-                      onClick={() => resumeYouTubeBuzzerRound(room.code)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                      disabled={ytBusy}
+                      onClick={async () => {
+                        setYtBusy(true);
+                        setYtNotice(null);
+                        try {
+                          await resumeYouTubeBuzzerRound(room.code);
+                        } catch (err) {
+                          setYtNotice(err instanceof Error ? err.message : 'Gagal melanjutkan video.');
+                        } finally {
+                          setYtBusy(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
                       <Play className="w-3.5 h-3.5" /> Reset Bel &amp; Lanjut Video
                     </button>

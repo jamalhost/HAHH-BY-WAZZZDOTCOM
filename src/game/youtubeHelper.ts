@@ -68,3 +68,43 @@ export function applySignedPlayerScore(
   const minVal = allowNegative ? -100000 : 0;
   return Math.max(minVal, Math.min(100000, next));
 }
+
+/**
+ * Builds an embed URL whose params stay frozen for the lifetime of a videoId.
+ * Never pass reactive `playing` state here after mount — changing `iframe.src`
+ * reloads the player, causing black screens on pause and restarting from 0:00.
+ */
+export function buildYouTubeEmbedUrl(
+  videoId: string,
+  options?: { initialAutoplay?: boolean; origin?: string }
+): string {
+  const cleanId = extractYouTubeVideoId(videoId);
+  if (!cleanId) return '';
+  const params = new URLSearchParams({
+    enablejsapi: '1',
+    rel: '0',
+    playsinline: '1',
+    controls: '1',
+    fs: '1',
+    iv_load_policy: '3',
+    autoplay: options?.initialAutoplay ? '1' : '0',
+  });
+  if (options?.origin) {
+    params.set('origin', options.origin);
+  }
+  return `https://www.youtube.com/embed/${encodeURIComponent(cleanId)}?${params.toString()}`;
+}
+
+export function formatPlaybackTime(seconds: number): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) {
+    return '00:00';
+  }
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+

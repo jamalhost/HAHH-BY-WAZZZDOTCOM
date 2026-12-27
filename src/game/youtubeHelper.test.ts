@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applySignedPlayerScore,
+  buildYouTubeEmbedUrl,
   clampQuizPointSetting,
   extractYouTubeVideoId,
+  formatPlaybackTime,
   formatPointDelta,
 } from './youtubeHelper.ts';
 
@@ -32,3 +34,24 @@ test('applySignedPlayerScore allows negative totals when enabled', () => {
   assert.equal(applySignedPlayerScore(20, -50, false), 0);
   assert.equal(applySignedPlayerScore(-30, 100, true), 70);
 });
+
+test('buildYouTubeEmbedUrl produces a clean JS-API embed URL and formatPlaybackTime formats MM:SS / H:MM:SS', () => {
+  const url = buildYouTubeEmbedUrl('dQw4w9WgXcQ', {
+    initialAutoplay: true,
+    origin: 'https://example.com',
+  });
+  assert.ok(url.startsWith('https://www.youtube.com/embed/dQw4w9WgXcQ?'));
+  assert.ok(url.includes('enablejsapi=1'));
+  assert.ok(url.includes('playsinline=1'));
+  assert.ok(url.includes('controls=1'));
+  assert.ok(url.includes('autoplay=1'));
+  assert.ok(url.includes('origin=https%3A%2F%2Fexample.com'));
+  assert.equal(buildYouTubeEmbedUrl('invalid'), '');
+
+  assert.equal(formatPlaybackTime(0), '00:00');
+  assert.equal(formatPlaybackTime(84.9), '01:24');
+  assert.equal(formatPlaybackTime(3665), '1:01:05');
+  assert.equal(formatPlaybackTime(-10), '00:00');
+  assert.equal(formatPlaybackTime(Number.NaN), '00:00');
+});
+
