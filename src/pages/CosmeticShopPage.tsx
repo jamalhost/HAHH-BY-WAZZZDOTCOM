@@ -57,6 +57,7 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   onShowToast,
 }) => {
   const [slot, setSlot] = useState<CosmeticSlot>('frame');
+  const [onlyAnimated, setOnlyAnimated] = useState(false);
   const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
 
   // Custom badge creator state
@@ -70,7 +71,17 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   }, []);
 
   const allItems = useMemo(() => getAllCosmetics(adminCosmetics), [adminCosmetics]);
-  const items = useMemo(() => allItems.filter((c) => c.slot === slot), [allItems, slot]);
+  const items = useMemo(
+    () =>
+      allItems.filter(
+        (c) => c.slot === slot && (!onlyAnimated || Boolean(c.isAnimated))
+      ),
+    [allItems, slot, onlyAnimated]
+  );
+  const animatedCountInSlot = useMemo(
+    () => allItems.filter((c) => c.slot === slot && Boolean(c.isAnimated)).length,
+    [allItems, slot]
+  );
 
   const commitWallet = (next: CosmeticWallet) => {
     saveCosmeticWallet(next);
@@ -143,28 +154,43 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
         </div>
       </div>
 
-      {/* Category Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {SLOT_TABS.map(({ id, label, Icon }) => {
-          const active = slot === id;
-          const count = allItems.filter((c) => c.slot === id).length;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSlot(id)}
-              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold border-2 transition cursor-pointer ${
-                active
-                  ? 'bg-[#2563EB] border-[#111827] text-white hah-card-shadow-blue'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#2563EB]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-              <span className="text-[11px] opacity-80">({count})</span>
-            </button>
-          );
-        })}
+      {/* Category Tabs + Animated Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {SLOT_TABS.map(({ id, label, Icon }) => {
+            const active = slot === id;
+            const count = allItems.filter((c) => c.slot === id).length;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSlot(id)}
+                className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold border-2 transition cursor-pointer ${
+                  active
+                    ? 'bg-[#2563EB] border-[#111827] text-white hah-card-shadow-blue'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#2563EB]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+                <span className="text-[11px] opacity-80">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setOnlyAnimated((v) => !v)}
+          className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold border-2 transition cursor-pointer ${
+            onlyAnimated
+              ? 'bg-gradient-to-r from-[#A855F7] via-[#FF5C8A] to-[#FACC15] text-[#111827] border-[#111827]'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#A855F7]'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          Hanya Animasi ({animatedCountInSlot})
+        </button>
       </div>
 
       {/* Custom Badge Builder (only on Chat Badge tab) */}
@@ -204,34 +230,40 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <span className="block text-xs font-bold text-slate-200">Warna Latar &amp; Teks</span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {BADGE_BG_PRESETS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setCustomBgHex(hex)}
-                    aria-label={`Latar ${hex}`}
-                    className={`w-6 h-6 rounded-lg border-2 cursor-pointer ${
-                      customBgHex === hex ? 'border-white scale-110' : 'border-white/20'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-                <span className="mx-1 text-white/40">|</span>
-                {BADGE_TEXT_PRESETS.map((hex) => (
-                  <button
-                    key={`t_${hex}`}
-                    type="button"
-                    onClick={() => setCustomTextHex(hex)}
-                    aria-label={`Teks ${hex}`}
-                    className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
-                      customTextHex === hex ? 'border-[#FACC15] scale-110' : 'border-white/30'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
+            <div className="space-y-2">
+              <div>
+                <span className="block text-[11px] font-bold text-slate-300 mb-1">Warna Latar</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {BADGE_BG_PRESETS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setCustomBgHex(hex)}
+                      aria-label={`Latar ${hex}`}
+                      className={`w-6 h-6 rounded-lg border-2 cursor-pointer ${
+                        customBgHex === hex ? 'border-white scale-110' : 'border-white/20'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                <span className="block text-[11px] font-bold text-slate-300 mb-1">Warna Teks</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {BADGE_TEXT_PRESETS.map((hex) => (
+                    <button
+                      key={`t_${hex}`}
+                      type="button"
+                      onClick={() => setCustomTextHex(hex)}
+                      aria-label={`Teks ${hex}`}
+                      className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                        customTextHex === hex ? 'border-[#FACC15] scale-110' : 'border-white/30'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -300,13 +332,13 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
               {/* Live Visual Preview */}
               <div className="h-28 rounded-2xl bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center p-4 overflow-hidden">
                 {item.slot === 'frame' && (
-                  <div className={`relative rounded-2xl p-1 ${item.previewClass}`}>
+                  <div className={`relative rounded-2xl ${item.isAnimated ? '' : 'p-1'} ${item.previewClass}`}>
                     <AvatarBadge avatarId={avatarId} photoUrl={photoUrl} size="lg" />
                     {item.imageUrl && (
                       <img
                         src={item.imageUrl}
                         alt={item.name}
-                        className="absolute inset-0 w-full h-full object-contain pointer-events-none rounded-2xl"
+                        className="absolute inset-0 w-full h-full object-contain pointer-events-none rounded-2xl z-10"
                       />
                     )}
                   </div>
@@ -351,6 +383,11 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
                     {item.name}
                   </h2>
                   <div className="flex items-center gap-1 shrink-0">
+                    {item.isAnimated && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-gradient-to-r from-[#A855F7] to-[#FF5C8A] text-white text-[9px] font-extrabold">
+                        <Sparkles className="w-2.5 h-2.5" /> ANIMASI
+                      </span>
+                    )}
                     {item.isAdminUploaded && (
                       <span className="px-1.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/70 text-[#A855F7] text-[9px] font-extrabold">
                         BARU

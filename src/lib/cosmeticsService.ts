@@ -186,7 +186,7 @@ export async function syncWalletToCloud(uid: string, wallet: CosmeticWallet): Pr
       {
         uid,
         coins: Math.max(0, Math.min(1_000_000, Math.floor(wallet.coins))),
-        ownedIds: wallet.ownedIds.slice(0, 120),
+        ownedIds: wallet.ownedIds.slice(0, 200),
         equipped: wallet.equipped,
         customBadge: wallet.customBadge ?? null,
         updatedAtMs: Date.now(),
@@ -253,7 +253,7 @@ export async function adjustUserCoinsAdmin(params: {
       uid,
       coins: nextCoins,
       ownedIds: Array.isArray(existing?.ownedIds)
-        ? existing!.ownedIds.slice(0, 120)
+        ? existing!.ownedIds.slice(0, 200)
         : ['frame_default', 'tv_default', 'prof_default', 'badge_none'],
       equipped: existing?.equipped || {
         frame: 'frame_default',

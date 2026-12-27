@@ -6,6 +6,7 @@ import {
   BellRing,
   Check,
   CheckCircle2,
+  ClipboardPaste,
   Clock,
   Copy,
   Crown,
@@ -587,8 +588,8 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
         ...(gameVariant === 'youtube_quiz'
           ? {
               youtubeUrl: youtubeUrl.trim(),
-              youtubePointsCorrect: youtubePtsCorrect,
-              youtubePointsWrong: youtubePtsWrong,
+              youtubePointsCorrect: Number.isFinite(youtubePtsCorrect) ? youtubePtsCorrect : 100,
+              youtubePointsWrong: Number.isFinite(youtubePtsWrong) ? youtubePtsWrong : -50,
               youtubeAllowPlayerQueue,
             }
           : {}),
@@ -736,9 +737,44 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
   const handleBuzz = async () => {
     if (!room || !me || room.phase !== 'question') return;
     if (room.buzzerBlockedIds?.includes(me.id)) return;
-    const won = await pressFamilyBuzzer({ roomCode: room.code, player: me });
-    if (won) playBellSound(soundEnabled);
-    else playClickSound(soundEnabled);
+    setYtNotice(null);
+    try {
+      const won = await pressFamilyBuzzer({ roomCode: room.code, player: me });
+      if (won) playBellSound(soundEnabled);
+      else playClickSound(soundEnabled);
+    } catch (err) {
+      setYtNotice(
+        err instanceof Error
+          ? `Gagal menekan bel: ${err.message}`
+          : 'Gagal menekan bel. Periksa koneksi internet.'
+      );
+    }
+  };
+
+  const handlePasteYouTubeUrl = async (target: 'config' | 'live') => {
+    setYtNotice(null);
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+        setYtNotice('Browser tidak mengizinkan baca clipboard otomatis. Silakan tekan tahan/Ctrl+V di kolom link.');
+        return;
+      }
+      const clipText = (await navigator.clipboard.readText()).trim();
+      if (!clipText) {
+        setYtNotice('Clipboard masih kosong. Salin link YouTube terlebih dahulu.');
+        return;
+      }
+      if (target === 'config') setYoutubeUrl(clipText);
+      else setYtLinkDraft(clipText);
+      const vid = extractYouTubeVideoId(clipText);
+      if (vid) {
+        setYtNotice(`Link berhasil ditempel (ID: ${vid}).`);
+      } else {
+        setYtNotice('Teks ditempel, tapi belum terlihat seperti link YouTube valid.');
+      }
+      playClickSound(soundEnabled);
+    } catch {
+      setYtNotice('Izin clipboard ditolak browser. Gunakan Ctrl+V atau tekan tahan untuk tempel.');
+    }
   };
 
   const handleMcqAnswer = async (choiceIdx: number) => {
@@ -1194,13 +1230,25 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
                   Link Video YouTube Awal
                 </label>
-                <input
-                  type="text"
-                  value={youtubeUrl}
-                  onChange={(e) => setYoutubeUrl(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={youtubeUrl}
+                    onChange={(e) => setYoutubeUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
+                    className="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handlePasteYouTubeUrl('config')}
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-700 dark:bg-white dark:text-slate-900 text-white font-bold text-xs px-3 py-2 cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5" /> Paste
+                  </button>
+                </div>
+                {ytNotice && (
+                  <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">{ytNotice}</p>
+                )}
                 {youtubeUrl.trim() && (
                   <p className={`text-[11px] font-bold ${extractYouTubeVideoId(youtubeUrl) ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                     {extractYouTubeVideoId(youtubeUrl)
@@ -1634,27 +1682,36 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                       value={ytLinkDraft}
                       onChange={(e) => setYtLinkDraft(e.target.value)}
                       placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
-                      className="flex-1 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                      className="flex-1 min-w-0 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
                     />
-                    <button
-                      type="button"
-                      disabled={ytBusy || !ytLinkDraft.trim()}
-                      onClick={async () => {
-                        setYtBusy(true);
-                        setYtNotice(null);
-                        try {
-                          await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
-                          setYtLinkDraft('');
-                        } catch (err) {
-                          setYtNotice(err instanceof Error ? err.message : 'Link tidak valid.');
-                        } finally {
-                          setYtBusy(false);
-                        }
-                      }}
-                      className="rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
-                    >
-                      Putar Video
-                    </button>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handlePasteYouTubeUrl('live')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs px-3 py-2 cursor-pointer"
+                      >
+                        <ClipboardPaste className="w-3.5 h-3.5" /> Paste
+                      </button>
+                      <button
+                        type="button"
+                        disabled={ytBusy || !ytLinkDraft.trim()}
+                        onClick={async () => {
+                          setYtBusy(true);
+                          setYtNotice(null);
+                          try {
+                            await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
+                            setYtLinkDraft('');
+                          } catch (err) {
+                            setYtNotice(err instanceof Error ? err.message : 'Link tidak valid.');
+                          } finally {
+                            setYtBusy(false);
+                          }
+                        }}
+                        className="rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
+                      >
+                        Putar Video
+                      </button>
+                    </div>
                   </div>
                   {ytNotice && <p className="text-xs font-bold text-amber-300">{ytNotice}</p>}
                 </div>
@@ -1783,27 +1840,45 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                         <div className="flex flex-wrap justify-center gap-3 pt-1">
                           <button
                             type="button"
-                            onClick={() =>
-                              judgeYouTubeBuzzerWinner({
-                                room,
-                                player: winnerPlayer,
-                                isCorrect: true,
-                              })
-                            }
-                            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold px-6 py-3 text-sm sm:text-base cursor-pointer"
+                            disabled={ytBusy}
+                            onClick={async () => {
+                              setYtBusy(true);
+                              setYtNotice(null);
+                              try {
+                                await judgeYouTubeBuzzerWinner({
+                                  room,
+                                  player: winnerPlayer,
+                                  isCorrect: true,
+                                });
+                              } catch (err) {
+                                setYtNotice(err instanceof Error ? err.message : 'Gagal menilai jawaban.');
+                              } finally {
+                                setYtBusy(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold px-6 py-3 text-sm sm:text-base cursor-pointer disabled:opacity-60"
                           >
                             <ThumbsUp className="w-5 h-5" /> BETUL ({formatPointDelta(room.youtubePointsCorrect ?? 100)})
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              judgeYouTubeBuzzerWinner({
-                                room,
-                                player: winnerPlayer,
-                                isCorrect: false,
-                              })
-                            }
-                            className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-display font-extrabold px-6 py-3 text-sm sm:text-base cursor-pointer"
+                            disabled={ytBusy}
+                            onClick={async () => {
+                              setYtBusy(true);
+                              setYtNotice(null);
+                              try {
+                                await judgeYouTubeBuzzerWinner({
+                                  room,
+                                  player: winnerPlayer,
+                                  isCorrect: false,
+                                });
+                              } catch (err) {
+                                setYtNotice(err instanceof Error ? err.message : 'Gagal menilai jawaban.');
+                              } finally {
+                                setYtBusy(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-display font-extrabold px-6 py-3 text-sm sm:text-base cursor-pointer disabled:opacity-60"
                           >
                             <ThumbsDown className="w-5 h-5" /> SALAH ({formatPointDelta(room.youtubePointsWrong ?? -50)})
                           </button>
@@ -1821,8 +1896,19 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                       {isHostAuthorized && (
                         <button
                           type="button"
-                          onClick={() => resumeYouTubeBuzzerRound(room.code)}
-                          className="inline-flex items-center gap-2 rounded-2xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] font-display font-extrabold px-7 py-3.5 text-base cursor-pointer shadow-lg"
+                          disabled={ytBusy}
+                          onClick={async () => {
+                            setYtBusy(true);
+                            setYtNotice(null);
+                            try {
+                              await resumeYouTubeBuzzerRound(room.code);
+                            } catch (err) {
+                              setYtNotice(err instanceof Error ? err.message : 'Gagal melanjutkan video.');
+                            } finally {
+                              setYtBusy(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-2 rounded-2xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] font-display font-extrabold px-7 py-3.5 text-base cursor-pointer shadow-lg disabled:opacity-60"
                         >
                           <Play className="w-5 h-5 fill-current" /> Lanjut Video
                         </button>
@@ -1839,28 +1925,37 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                           value={ytLinkDraft}
                           onChange={(e) => setYtLinkDraft(e.target.value)}
                           placeholder="Ganti link YouTube quiz (youtube.com/watch?v=... atau youtu.be/...)"
-                          className="flex-1 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                          className="flex-1 min-w-0 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
                         />
-                        <button
-                          type="button"
-                          disabled={ytBusy || !ytLinkDraft.trim()}
-                          onClick={async () => {
-                            setYtBusy(true);
-                            setYtNotice(null);
-                            try {
-                              await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
-                              setYtLinkDraft('');
-                              setYtNotice('Video YouTube diperbarui!');
-                            } catch (err) {
-                              setYtNotice(err instanceof Error ? err.message : 'Link YouTube tidak valid.');
-                            } finally {
-                              setYtBusy(false);
-                            }
-                          }}
-                          className="rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
-                        >
-                          Putar Video
-                        </button>
+                        <div className="flex gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handlePasteYouTubeUrl('live')}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs px-3 py-2 cursor-pointer"
+                          >
+                            <ClipboardPaste className="w-3.5 h-3.5" /> Paste
+                          </button>
+                          <button
+                            type="button"
+                            disabled={ytBusy || !ytLinkDraft.trim()}
+                            onClick={async () => {
+                              setYtBusy(true);
+                              setYtNotice(null);
+                              try {
+                                await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
+                                setYtLinkDraft('');
+                                setYtNotice('Video YouTube diperbarui!');
+                              } catch (err) {
+                                setYtNotice(err instanceof Error ? err.message : 'Link YouTube tidak valid.');
+                              } finally {
+                                setYtBusy(false);
+                              }
+                            }}
+                            className="rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
+                          >
+                            Putar Video
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
@@ -1896,16 +1991,18 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                             setYtNotice(null);
                             try {
                               await updateFamilyYouTubeSettings(room.code, {
-                                pointsCorrect: ytPtsCorrectDraft,
-                                pointsWrong: ytPtsWrongDraft,
+                                pointsCorrect: Number.isFinite(ytPtsCorrectDraft) ? ytPtsCorrectDraft : 100,
+                                pointsWrong: Number.isFinite(ytPtsWrongDraft) ? ytPtsWrongDraft : -50,
                                 allowPlayerQueue: ytAllowQueueDraft,
                               });
                               setYtNotice('Pengaturan poin tersimpan!');
+                            } catch (err) {
+                              setYtNotice(err instanceof Error ? err.message : 'Gagal menyimpan poin.');
                             } finally {
                               setYtBusy(false);
                             }
                           }}
-                          className="rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white font-display font-extrabold text-xs px-3 py-2 cursor-pointer"
+                          className="rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white font-display font-extrabold text-xs px-3 py-2 cursor-pointer disabled:opacity-60"
                         >
                           Simpan Poin
                         </button>
@@ -2619,7 +2716,7 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
             </div>
           ) : (
             <>
-              {currentQuestion && (
+              {room.gameVariant !== 'youtube_quiz' && currentQuestion && (
                 <div className="space-y-2">
                   <p className="font-display font-extrabold text-base text-slate-900 dark:text-white">
                     {currentQuestion.question}
@@ -2629,7 +2726,7 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
               )}
 
               {/* Power-Up Bar */}
-              {room.powerUpsEnabled && me && room.phase === 'question' && (
+              {room.gameVariant !== 'youtube_quiz' && room.powerUpsEnabled && me && room.phase === 'question' && (
                 <div className="grid grid-cols-4 gap-1.5">
                   {FAMILY_POWERUPS.map((pu) => {
                     const used = (me.usedPowerUps || []).includes(pu.id);
@@ -3100,7 +3197,7 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                   <p className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
                     📺 Kirim / Ganti Link Video YouTube Quiz
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap sm:flex-nowrap gap-2">
                     <input
                       type="text"
                       value={ytLinkDraft}
@@ -3108,6 +3205,13 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                       placeholder="https://youtu.be/... atau youtube.com/watch?v=..."
                       className="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
                     />
+                    <button
+                      type="button"
+                      onClick={() => handlePasteYouTubeUrl('live')}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-700 dark:bg-white dark:text-slate-900 text-white font-bold text-xs px-3 py-2 cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5" /> Paste
+                    </button>
                     <button
                       type="button"
                       disabled={ytBusy || !ytLinkDraft.trim()}

@@ -552,6 +552,9 @@ export async function startFamilyGame(
     bonusTimeSec: 0,
     stealActive: false,
     updatedAtMs: now,
+    ...(room.gameVariant === 'youtube_quiz' && room.youtubeVideoId
+      ? { youtubePlaying: true }
+      : {}),
     ...extra,
     ...bombPatch,
   });
@@ -1602,7 +1605,7 @@ export async function judgeYouTubeBuzzerWinner(params: {
       streak: Math.min(50, nextStreak),
       maxStreak: Math.min(50, Math.max(params.player.maxStreak || 0, nextStreak)),
       updatedAtMs: now,
-    }).catch(() => {});
+    });
   }
 
   const label = params.isCorrect ? 'BETUL' : 'SALAH';

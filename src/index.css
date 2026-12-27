@@ -207,3 +207,375 @@ html[data-reduced-motion="true"] *::after {
   scroll-behavior: auto !important;
 }
 
+/* ============================================================================
+   Animated Cosmetics: Avatar Frames, TV Themes, Profile Themes & Chat Badges
+   ============================================================================ */
+@keyframes cosGradientFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes cosRotateAngle {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes cosGlowPulse {
+  0%, 100% { filter: drop-shadow(0 0 6px var(--cos-glow, rgba(99, 102, 241, 0.7))); }
+  50% { filter: drop-shadow(0 0 18px var(--cos-glow, rgba(99, 102, 241, 0.95))); }
+}
+
+@keyframes cosBoxPulse {
+  0%, 100% { box-shadow: 0 0 8px 0 var(--cos-glow, rgba(56, 189, 248, 0.55)); }
+  50% { box-shadow: 0 0 22px 4px var(--cos-glow, rgba(56, 189, 248, 0.95)); }
+}
+
+@keyframes cosShimmerSweep {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  100% { transform: translateX(240%) skewX(-22deg); }
+}
+
+@keyframes cosElectricFlicker {
+  0%, 100% { box-shadow: 0 0 10px #38bdf8, 0 0 22px #2563eb; }
+  20% { box-shadow: 0 0 20px #e0f2fe, 0 0 32px #38bdf8; }
+  25% { box-shadow: 0 0 6px #1d4ed8; }
+  30% { box-shadow: 0 0 24px #bae6fd, 0 0 38px #0ea5e9; }
+  65% { box-shadow: 0 0 12px #38bdf8, 0 0 20px #2563eb; }
+}
+
+@keyframes cosGridScroll {
+  0% { background-position: 0 0, 0 0, 0% 50%; }
+  100% { background-position: 0 36px, 36px 0, 100% 50%; }
+}
+
+/* --- Animated Avatar Frames (avatar inside stays upright via ::before) --- */
+.cos-frame-anim {
+  position: relative;
+  isolation: isolate;
+  padding: 4px;
+  border-radius: 1.25rem;
+  overflow: hidden;
+}
+.cos-frame-anim > * {
+  position: relative;
+  z-index: 1;
+}
+.cos-frame-anim::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  z-index: 0;
+  animation: cosRotateAngle 3.2s linear infinite;
+}
+
+.cos-frame-aurora::before {
+  background: conic-gradient(#22d3ee, #818cf8, #f472b6, #34d399, #22d3ee);
+  animation-duration: 3.6s;
+}
+.cos-frame-aurora { box-shadow: 0 0 18px rgba(34, 211, 238, 0.65); }
+
+.cos-frame-rgb::before {
+  background: conic-gradient(#ff0055, #ff9900, #ffee00, #00ff88, #00ccff, #8800ff, #ff0055);
+  animation-duration: 2.2s;
+}
+.cos-frame-rgb { box-shadow: 0 0 20px rgba(236, 72, 153, 0.6); }
+
+.cos-frame-inferno::before {
+  background: conic-gradient(#7f1d1d, #ef4444, #f97316, #facc15, #f97316, #7f1d1d);
+  animation-duration: 2.4s;
+}
+.cos-frame-inferno {
+  --cos-glow: rgba(249, 115, 22, 0.9);
+  animation: cosBoxPulse 1.6s ease-in-out infinite;
+}
+
+.cos-frame-lightning::before {
+  background: conic-gradient(#0c4a6e, #38bdf8, #e0f2fe, #2563eb, #e0f2fe, #0c4a6e);
+  animation-duration: 1.8s;
+}
+.cos-frame-lightning { animation: cosElectricFlicker 1.8s linear infinite; }
+
+.cos-frame-galaxy::before {
+  background: conic-gradient(#312e81, #a855f7, #ec4899, #38bdf8, #1e1b4b, #a855f7, #312e81);
+  animation-duration: 5s;
+}
+.cos-frame-galaxy { box-shadow: 0 0 22px rgba(168, 85, 247, 0.72); }
+
+.cos-frame-nebula::before {
+  background: conic-gradient(#ff5c8a, #a855f7, #2563eb, #ff5c8a);
+  animation-duration: 4s;
+}
+.cos-frame-nebula {
+  --cos-glow: rgba(168, 85, 247, 0.85);
+  animation: cosBoxPulse 2.4s ease-in-out infinite;
+}
+
+.cos-frame-diamond-shine::before {
+  background: conic-gradient(#e0f2fe, #38bdf8, #ffffff, #facc15, #ffffff, #7dd3fc, #e0f2fe);
+  animation-duration: 3s;
+}
+.cos-frame-diamond-shine {
+  --cos-glow: rgba(125, 211, 252, 0.95);
+  animation: cosBoxPulse 1.9s ease-in-out infinite;
+}
+
+.cos-frame-gold-shine::before {
+  background: conic-gradient(#92400e, #facc15, #fef08a, #f59e0b, #fffbeb, #b45309, #92400e);
+  animation-duration: 2.8s;
+}
+.cos-frame-gold-shine {
+  --cos-glow: rgba(250, 204, 21, 0.9);
+  animation: cosBoxPulse 2s ease-in-out infinite;
+}
+
+.cos-frame-matrix::before {
+  background: conic-gradient(#052e16, #10b981, #86efac, #047857, #34d399, #052e16);
+  animation-duration: 2.6s;
+}
+.cos-frame-matrix {
+  --cos-glow: rgba(16, 185, 129, 0.88);
+  animation: cosBoxPulse 1.7s ease-in-out infinite;
+}
+
+.cos-frame-sakura-spin::before {
+  background: conic-gradient(#fbcfe8, #f472b6, #ffffff, #fb7185, #fde68a, #fbcfe8);
+  animation-duration: 4.5s;
+}
+.cos-frame-sakura-spin { box-shadow: 0 0 18px rgba(244, 114, 182, 0.65); }
+
+.cos-frame-lava::before {
+  background: conic-gradient(#450a0a, #dc2626, #fb923c, #fde047, #b91c1c, #450a0a);
+  animation-duration: 3.1s;
+}
+.cos-frame-lava {
+  --cos-glow: rgba(239, 68, 68, 0.85);
+  animation: cosBoxPulse 1.8s ease-in-out infinite;
+}
+
+.cos-frame-prism::before {
+  background: conic-gradient(#60a5fa, #c084fc, #f472b6, #fbbf24, #34d399, #60a5fa);
+  animation-duration: 2.9s;
+}
+.cos-frame-prism {
+  --cos-glow: rgba(192, 132, 252, 0.9);
+  animation: cosBoxPulse 2.1s ease-in-out infinite;
+}
+
+/* --- Animated TV Themes --- */
+.cos-tv-aurora {
+  background: linear-gradient(125deg, #020617, #064e3b, #1e3a8a, #581c87, #0f172a);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 8s ease infinite;
+  color: #e0f2fe;
+}
+.cos-tv-synthwave {
+  background-image:
+    linear-gradient(rgba(236, 72, 153, 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(6, 182, 212, 0.22) 1px, transparent 1px),
+    linear-gradient(135deg, #0f172a, #3b0764, #831843, #0f172a);
+  background-size: 36px 36px, 36px 36px, 260% 260%;
+  animation: cosGridScroll 6s linear infinite;
+  color: #fef08a;
+}
+.cos-tv-cyber-pulse {
+  background: linear-gradient(135deg, #020617, #083344, #4a044e, #020617);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 5.5s ease infinite;
+  color: #67e8f9;
+}
+.cos-tv-galaxy-drift {
+  background: linear-gradient(135deg, #020617, #1e1b4b, #4c1d95, #0c4a6e, #020617);
+  background-size: 320% 320%;
+  animation: cosGradientFlow 10s ease infinite;
+  color: #f3e8ff;
+}
+.cos-tv-sunset-shimmer {
+  background: linear-gradient(130deg, #450a0a, #9a3412, #86198f, #311042);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 7.5s ease infinite;
+  color: #ffedd5;
+}
+.cos-tv-lava {
+  background: linear-gradient(135deg, #1c1917, #7f1d1d, #c2410c, #450a0a);
+  background-size: 260% 260%;
+  animation: cosGradientFlow 4.5s ease infinite;
+  color: #fef08a;
+}
+.cos-tv-gold-sweep {
+  background: linear-gradient(125deg, #09090b, #422006, #854d0e, #18181b, #713f12);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 6.5s ease infinite;
+  color: #fef08a;
+}
+.cos-tv-esports {
+  background: linear-gradient(125deg, #020617, #172554, #1d4ed8, #4c1d95, #020617);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 5s ease infinite;
+  color: #ffffff;
+}
+
+/* --- Animated Profile Themes --- */
+.cos-prof-aurora {
+  background: linear-gradient(120deg, #ecfeff, #ede9fe, #fce7f3, #d1fae5);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 8s ease infinite;
+}
+html.dark .cos-prof-aurora {
+  background: linear-gradient(120deg, #083344, #2e1065, #500724, #064e3b);
+  background-size: 300% 300%;
+}
+.cos-prof-cosmic {
+  background: linear-gradient(125deg, #0f172a, #1e1b4b, #581c87, #0c4a6e);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 7.5s ease infinite;
+  color: #f8fafc;
+}
+.cos-prof-holo {
+  background: linear-gradient(120deg, #dbeafe, #f5d0fe, #fef9c3, #cffafe);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 6s ease infinite;
+}
+html.dark .cos-prof-holo {
+  background: linear-gradient(120deg, #172554, #4a044e, #422006, #083344);
+  background-size: 300% 300%;
+}
+.cos-prof-sunset {
+  background: linear-gradient(125deg, #ffedd5, #fce7f3, #fef3c7, #ffe4e6);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 7s ease infinite;
+}
+html.dark .cos-prof-sunset {
+  background: linear-gradient(125deg, #7c2d12, #831843, #713f12, #881337);
+  background-size: 280% 280%;
+}
+.cos-prof-matrix {
+  background: linear-gradient(130deg, #022c22, #064e3b, #065f46, #052e16);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 5.5s ease infinite;
+  color: #a7f3d0;
+}
+.cos-prof-sakura {
+  background: linear-gradient(125deg, #fff1f2, #fce7f3, #fdf2f8, #fef3c7);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 7s ease infinite;
+}
+html.dark .cos-prof-sakura {
+  background: linear-gradient(125deg, #4c0519, #701a75, #500724, #422006);
+  background-size: 280% 280%;
+}
+.cos-prof-gold {
+  background: linear-gradient(125deg, #18181b, #451a03, #92400e, #18181b);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 6s ease infinite;
+  color: #fef08a;
+}
+.cos-prof-ice {
+  background: linear-gradient(125deg, #e0f2fe, #cffafe, #e0e7ff, #f0f9ff);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 6.5s ease infinite;
+}
+html.dark .cos-prof-ice {
+  background: linear-gradient(125deg, #0c4a6e, #164e63, #1e1b4b, #0f172a);
+  background-size: 280% 280%;
+}
+
+/* --- Animated Chat Badges --- */
+.cos-badge-anim {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  background-size: 260% 260%;
+  animation: cosGradientFlow 3.4s ease infinite;
+}
+.cos-badge-anim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  animation: cosShimmerSweep 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.cos-badge-vip {
+  background-image: linear-gradient(120deg, #92400e, #facc15, #fef08a, #b45309);
+  color: #111827;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.7);
+}
+.cos-badge-rgb {
+  background-image: linear-gradient(90deg, #ef4444, #f59e0b, #10b981, #3b82f6, #a855f7, #ec4899);
+  color: #ffffff;
+  animation-duration: 2.2s;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.65);
+}
+.cos-badge-mythic {
+  background-image: linear-gradient(120deg, #4c1d95, #a855f7, #ec4899, #6366f1);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(236, 72, 153, 0.75);
+}
+.cos-badge-fire {
+  background-image: linear-gradient(120deg, #7f1d1d, #ef4444, #f97316, #facc15);
+  color: #ffffff;
+  animation-duration: 2.1s;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.8);
+}
+.cos-badge-thunder {
+  background-image: linear-gradient(120deg, #0c4a6e, #0284c7, #38bdf8, #e0f2fe);
+  color: #082f49;
+  animation: cosGradientFlow 1.8s ease infinite, cosElectricFlicker 2s linear infinite;
+}
+.cos-badge-aura {
+  background-image: linear-gradient(120deg, #0f766e, #06b6d4, #818cf8, #c084fc);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(6, 182, 212, 0.7);
+}
+.cos-badge-galaxy {
+  background-image: linear-gradient(120deg, #020617, #312e81, #7e22ce, #1d4ed8);
+  color: #f3e8ff;
+  box-shadow: 0 0 14px rgba(126, 34, 206, 0.8);
+}
+.cos-badge-diamond {
+  background-image: linear-gradient(120deg, #0284c7, #7dd3fc, #ffffff, #38bdf8);
+  color: #0f172a;
+  box-shadow: 0 0 14px rgba(125, 211, 252, 0.85);
+}
+.cos-badge-champs {
+  background-image: linear-gradient(120deg, #78350f, #f59e0b, #fde047, #d97706);
+  color: #111827;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.75);
+}
+.cos-badge-godlike {
+  background-image: linear-gradient(120deg, #09090b, #be123c, #facc15, #4c1d95);
+  color: #fef08a;
+  animation-duration: 2.3s;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.78);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cos-frame-anim::before,
+  .cos-frame-anim,
+  .cos-tv-aurora,
+  .cos-tv-synthwave,
+  .cos-tv-cyber-pulse,
+  .cos-tv-galaxy-drift,
+  .cos-tv-sunset-shimmer,
+  .cos-tv-lava,
+  .cos-tv-gold-sweep,
+  .cos-tv-esports,
+  .cos-prof-aurora,
+  .cos-prof-cosmic,
+  .cos-prof-holo,
+  .cos-prof-sunset,
+  .cos-prof-matrix,
+  .cos-prof-sakura,
+  .cos-prof-gold,
+  .cos-prof-ice,
+  .cos-badge-anim,
+  .cos-badge-anim::after {
+    animation: none !important;
+  }
+}
+
+

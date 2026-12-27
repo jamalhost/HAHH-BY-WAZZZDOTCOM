@@ -19,6 +19,7 @@ export interface CosmeticItem {
   customBgHex?: string;
   customTextHex?: string;
   isAdminUploaded?: boolean;
+  isAnimated?: boolean;
 }
 
 export interface CustomBadgeConfig {
@@ -46,6 +47,19 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
   { id: 'frame_meteor', slot: 'frame', name: 'Meteor Merah', description: 'Energi merah menyala untuk juara duel.', price: 300, previewClass: 'ring-4 ring-rose-600 shadow-[0_0_20px_rgba(225,29,72,0.65)]', accentHex: '#E11D48' },
   { id: 'frame_holo', slot: 'frame', name: 'Hologram Neon', description: 'Kombinasi ungu-biru futuristik mengkilap.', price: 480, previewClass: 'bg-gradient-to-tr from-indigo-500 via-purple-500 to-cyan-300 p-[4px] shadow-[0_0_22px_rgba(99,102,241,0.65)]', accentHex: '#6366F1' },
   { id: 'frame_diamond', slot: 'frame', name: 'Emas Berlian', description: 'Bingkai legendaris khusus kolektor koin.', price: 650, previewClass: 'bg-gradient-to-tr from-amber-300 via-white to-sky-300 p-[5px] shadow-[0_0_24px_rgba(255,255,255,0.85)]', accentHex: '#38BDF8' },
+  // Animated Avatar Frames (12 new)
+  { id: 'frame_anim_aurora', slot: 'frame', name: 'Aurora Berputar', description: 'Cahaya aurora warna-warni berputar halus.', price: 580, previewClass: 'cos-frame-anim cos-frame-aurora', accentHex: '#22D3EE', isAnimated: true },
+  { id: 'frame_anim_rgb', slot: 'frame', name: 'RGB Gamer Pro', description: 'Cincin spektrum RGB menyala berputar cepat.', price: 720, previewClass: 'cos-frame-anim cos-frame-rgb', accentHex: '#EC4899', isAnimated: true },
+  { id: 'frame_anim_inferno', slot: 'frame', name: 'Api Inferno Hidup', description: 'Kobaran api berputar & berdenyut panas.', price: 680, previewClass: 'cos-frame-anim cos-frame-inferno', accentHex: '#F97316', isAnimated: true },
+  { id: 'frame_anim_lightning', slot: 'frame', name: 'Petir Elektrik', description: 'Kilatan arus listrik biru bertegangan tinggi.', price: 750, previewClass: 'cos-frame-anim cos-frame-lightning', accentHex: '#38BDF8', isAnimated: true },
+  { id: 'frame_anim_galaxy', slot: 'frame', name: 'Orbit Galaksi', description: 'Pusaran bintang & nebula ungu mendalam.', price: 820, previewClass: 'cos-frame-anim cos-frame-galaxy', accentHex: '#A855F7', isAnimated: true },
+  { id: 'frame_anim_nebula', slot: 'frame', name: 'Nebula Pulse', description: 'Cincin neon pink-ungu berdenyut futuristik.', price: 690, previewClass: 'cos-frame-anim cos-frame-nebula', accentHex: '#FF5C8A', isAnimated: true },
+  { id: 'frame_anim_diamond', slot: 'frame', name: 'Berlian Berkilau', description: 'Pantulan cahaya kristal putih-biru berputar.', price: 950, previewClass: 'cos-frame-anim cos-frame-diamond-shine', accentHex: '#7DD3FC', isAnimated: true },
+  { id: 'frame_anim_gold', slot: 'frame', name: 'Emas Sultan Shine', description: 'Kilau emas murni berputar megah.', price: 900, previewClass: 'cos-frame-anim cos-frame-gold-shine', accentHex: '#FACC15', isAnimated: true },
+  { id: 'frame_anim_matrix', slot: 'frame', name: 'Matrix Cyber', description: 'Energi hijau digital berputar & berdenyut.', price: 660, previewClass: 'cos-frame-anim cos-frame-matrix', accentHex: '#10B981', isAnimated: true },
+  { id: 'frame_anim_sakura', slot: 'frame', name: 'Sakura Vortex', description: 'Putaran kelopak merah muda lembut & manis.', price: 620, previewClass: 'cos-frame-anim cos-frame-sakura-spin', accentHex: '#F472B6', isAnimated: true },
+  { id: 'frame_anim_lava', slot: 'frame', name: 'Lava Magma', description: 'Aliran magma merah-kuning menyala dramatis.', price: 780, previewClass: 'cos-frame-anim cos-frame-lava', accentHex: '#EF4444', isAnimated: true },
+  { id: 'frame_anim_prism', slot: 'frame', name: 'Prisma Spektrum', description: 'Pantulan prisma pelangi modern penuh kilau.', price: 850, previewClass: 'cos-frame-anim cos-frame-prism', accentHex: '#C084FC', isAnimated: true },
 
   // TV Scoreboard Themes (12 built-in)
   { id: 'tv_default', slot: 'tv_theme', name: 'Arena Gelap', description: 'Tema papan skor TV bawaan.', price: 0, previewClass: 'bg-[#111827] text-white', accentHex: '#111827' },
@@ -60,6 +74,15 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
   { id: 'tv_retro80', slot: 'tv_theme', name: 'Retro Arcade 80s', description: 'Atmosfer synthwave ungu & oranye klasik.', price: 400, previewClass: 'bg-gradient-to-br from-indigo-950 via-purple-900 to-orange-950 text-yellow-200', accentHex: '#F97316' },
   { id: 'tv_forest', slot: 'tv_theme', name: 'Hutan Malam', description: 'Hijau pinus adem untuk kuis santai.', price: 230, previewClass: 'bg-gradient-to-br from-teal-950 via-emerald-950 to-neutral-950 text-teal-100', accentHex: '#14B8A6' },
   { id: 'tv_studio_light', slot: 'tv_theme', name: 'Studio Putih Bersih', description: 'Tema terang kontras tinggi ala TV kuis pagi.', price: 300, previewClass: 'bg-gradient-to-br from-white via-blue-50 to-slate-100 text-slate-900', accentHex: '#2563EB' },
+  // Animated TV Themes (8 new)
+  { id: 'tv_anim_aurora', slot: 'tv_theme', name: 'Aurora Utara Live', description: 'Layar TV beranimasi cahaya kutub mengalir.', price: 540, previewClass: 'cos-tv-aurora', accentHex: '#22D3EE', isAnimated: true },
+  { id: 'tv_anim_synthwave', slot: 'tv_theme', name: 'Synthwave Grid 80s', description: 'Grid neon bergerak retro futuristik.', price: 620, previewClass: 'cos-tv-synthwave', accentHex: '#EC4899', isAnimated: true },
+  { id: 'tv_anim_cyber', slot: 'tv_theme', name: 'Cyberpunk Pulse', description: 'Cahaya cyan-ungu mengalir dinamis di arena.', price: 590, previewClass: 'cos-tv-cyber-pulse', accentHex: '#06B6D4', isAnimated: true },
+  { id: 'tv_anim_galaxy', slot: 'tv_theme', name: 'Galaxy Drift', description: 'Gradasi luar angkasa bergerak tenang di TV.', price: 650, previewClass: 'cos-tv-galaxy-drift', accentHex: '#A855F7', isAnimated: true },
+  { id: 'tv_anim_sunset', slot: 'tv_theme', name: 'Sunset Shimmer', description: 'Nuansa senja berkilau hangat untuk keluarga.', price: 560, previewClass: 'cos-tv-sunset-shimmer', accentHex: '#F97316', isAnimated: true },
+  { id: 'tv_anim_lava', slot: 'tv_theme', name: 'Lava Arena Live', description: 'Panggung merah membara penuh adrenalin.', price: 680, previewClass: 'cos-tv-lava', accentHex: '#EF4444', isAnimated: true },
+  { id: 'tv_anim_gold', slot: 'tv_theme', name: 'Grand Gold Sweep', description: 'Kilau emas mewah mengalir ala final besar.', price: 780, previewClass: 'cos-tv-gold-sweep', accentHex: '#FACC15', isAnimated: true },
+  { id: 'tv_anim_esports', slot: 'tv_theme', name: 'Esports Spotlight', description: 'Sorot lampu turnamen biru-ungu dinamis.', price: 720, previewClass: 'cos-tv-esports', accentHex: '#3B82F6', isAnimated: true },
 
   // Profile Card Themes (12 built-in)
   { id: 'prof_default', slot: 'profile_theme', name: 'Polos Bersih', description: 'Kartu profil standar.', price: 0, previewClass: 'bg-white dark:bg-slate-900', accentHex: '#64748B' },
@@ -74,6 +97,15 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
   { id: 'prof_pastel', slot: 'profile_theme', name: 'Pelangi Pastel', description: 'Perpaduan warna pastel ceria & elegan.', price: 360, previewClass: 'bg-gradient-to-r from-pink-50 via-yellow-50 to-cyan-50 dark:from-pink-950/50 dark:via-indigo-950/50 dark:to-cyan-950/50', accentHex: '#EC4899' },
   { id: 'prof_midnight', slot: 'profile_theme', name: 'Midnight Neon', description: 'Kartu gelap elegan dengan aksen biru-ungu.', price: 420, previewClass: 'bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white', accentHex: '#6366F1' },
   { id: 'prof_carbon', slot: 'profile_theme', name: 'Karbon Pro', description: 'Gaya minimalis sporty hitam-emas.', price: 450, previewClass: 'bg-gradient-to-r from-neutral-900 via-zinc-900 to-amber-950 text-amber-100', accentHex: '#FACC15' },
+  // Animated Profile Themes (8 new)
+  { id: 'prof_anim_aurora', slot: 'profile_theme', name: 'Aurora Borealis', description: 'Gradasi aurora mengalir lembut di kartu profil.', price: 520, previewClass: 'cos-prof-aurora', accentHex: '#22D3EE', isAnimated: true },
+  { id: 'prof_anim_cosmic', slot: 'profile_theme', name: 'Cosmic Nebula', description: 'Latar galaksi bergerak gelap elegan.', price: 620, previewClass: 'cos-prof-cosmic', accentHex: '#A855F7', isAnimated: true },
+  { id: 'prof_anim_holo', slot: 'profile_theme', name: 'Holo Shimmer', description: 'Warna hologram berkilau modern.', price: 580, previewClass: 'cos-prof-holo', accentHex: '#EC4899', isAnimated: true },
+  { id: 'prof_anim_sunset', slot: 'profile_theme', name: 'Sunset Wave', description: 'Ombak warna senja hangat yang hidup.', price: 540, previewClass: 'cos-prof-sunset', accentHex: '#F97316', isAnimated: true },
+  { id: 'prof_anim_matrix', slot: 'profile_theme', name: 'Cyber Matrix', description: 'Aliran hijau neon khas pro player.', price: 640, previewClass: 'cos-prof-matrix', accentHex: '#10B981', isAnimated: true },
+  { id: 'prof_anim_sakura', slot: 'profile_theme', name: 'Sakura Breeze', description: 'Nuansa pastel merah muda bergerak lembut.', price: 560, previewClass: 'cos-prof-sakura', accentHex: '#F472B6', isAnimated: true },
+  { id: 'prof_anim_gold', slot: 'profile_theme', name: 'Gold Prestige', description: 'Kartu hitam-emas berkilau eksklusif.', price: 760, previewClass: 'cos-prof-gold', accentHex: '#FACC15', isAnimated: true },
+  { id: 'prof_anim_ice', slot: 'profile_theme', name: 'Ice Prism', description: 'Kilauan es biru kristal yang dinamis.', price: 590, previewClass: 'cos-prof-ice', accentHex: '#38BDF8', isAnimated: true },
 
   // Chat Badges (16 built-in)
   { id: 'badge_none', slot: 'chat_badge', name: 'Tanpa Badge', description: 'Tampilan nama polos di obrolan.', price: 0, previewClass: 'bg-slate-100 text-slate-600', accentHex: '#94A3B8', badgeText: '' },
@@ -92,6 +124,17 @@ export const COSMETIC_CATALOG: CosmeticItem[] = [
   { id: 'badge_idola', slot: 'chat_badge', name: 'Badge Idola', description: 'Favorit semua pemain di chat!', price: 360, previewClass: 'bg-gradient-to-r from-pink-500 to-rose-500 text-white', accentHex: '#EC4899', badgeText: 'IDOLA' },
   { id: 'badge_detektif', slot: 'chat_badge', name: 'Badge Detektif', description: 'Jago bongkar soal jebakan.', price: 290, previewClass: 'bg-teal-700 text-white', accentHex: '#0F766E', badgeText: 'DETEKTIF' },
   { id: 'badge_star', slot: 'chat_badge', name: 'Badge Bintang', description: 'Selalu bersinar di layar TV.', price: 310, previewClass: 'bg-sky-500 text-white', accentHex: '#0EA5E9', badgeText: 'BINTANG' },
+  // Animated Chat Badges (10 new)
+  { id: 'badge_anim_vip', slot: 'chat_badge', name: 'VIP Glow', description: 'Badge emas berkilau bergerak eksklusif.', price: 580, previewClass: 'cos-badge-anim cos-badge-vip', accentHex: '#FACC15', badgeText: 'VIP', isAnimated: true },
+  { id: 'badge_anim_rgb', slot: 'chat_badge', name: 'RGB PRO', description: 'Gradasi RGB mengalir cepat ala esports.', price: 680, previewClass: 'cos-badge-anim cos-badge-rgb', accentHex: '#EC4899', badgeText: 'RGB PRO', isAnimated: true },
+  { id: 'badge_anim_mythic', slot: 'chat_badge', name: 'MYTHIC', description: 'Aura ungu-pink menyala langka.', price: 760, previewClass: 'cos-badge-anim cos-badge-mythic', accentHex: '#A855F7', badgeText: 'MYTHIC', isAnimated: true },
+  { id: 'badge_anim_fire', slot: 'chat_badge', name: 'API DEWA', description: 'Kilauan api merah-kuning membara.', price: 640, previewClass: 'cos-badge-anim cos-badge-fire', accentHex: '#F97316', badgeText: 'API DEWA', isAnimated: true },
+  { id: 'badge_anim_thunder', slot: 'chat_badge', name: 'PETIR', description: 'Efek kilatan listrik biru hidup.', price: 690, previewClass: 'cos-badge-anim cos-badge-thunder', accentHex: '#38BDF8', badgeText: 'PETIR', isAnimated: true },
+  { id: 'badge_anim_aura', slot: 'chat_badge', name: 'AURA', description: 'Kilau cyan-indigo berkelas.', price: 620, previewClass: 'cos-badge-anim cos-badge-aura', accentHex: '#06B6D4', badgeText: 'AURA', isAnimated: true },
+  { id: 'badge_anim_galaxy', slot: 'chat_badge', name: 'GALAXY', description: 'Shimmer nebula biru-ungu kosmik.', price: 740, previewClass: 'cos-badge-anim cos-badge-galaxy', accentHex: '#7E22CE', badgeText: 'GALAXY', isAnimated: true },
+  { id: 'badge_anim_diamond', slot: 'chat_badge', name: 'DIAMOND', description: 'Pantulan berlian putih-biru tajam.', price: 820, previewClass: 'cos-badge-anim cos-badge-diamond', accentHex: '#7DD3FC', badgeText: 'DIAMOND', isAnimated: true },
+  { id: 'badge_anim_champs', slot: 'chat_badge', name: 'CHAMPS', description: 'Badge juara dengan sapuan kilau emas.', price: 710, previewClass: 'cos-badge-anim cos-badge-champs', accentHex: '#F59E0B', badgeText: 'CHAMPS', isAnimated: true },
+  { id: 'badge_anim_godlike', slot: 'chat_badge', name: 'GODLIKE', description: 'Badge legendaris efek neon paling langka.', price: 950, previewClass: 'cos-badge-anim cos-badge-godlike', accentHex: '#FACC15', badgeText: 'GODLIKE', isAnimated: true },
 ];
 
 export interface CosmeticWallet {

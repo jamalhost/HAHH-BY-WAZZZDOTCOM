@@ -856,20 +856,20 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidRoomCode(roomCode)
         && incoming().keys().hasAll(['code', 'title', 'hostToken', 'hostName', 'category', 'difficulty', 'answerMode', 'currentRoundMode', 'durationSec', 'showOptionsOnTv', 'questionIds', 'questionCount', 'currentIndex', 'phase', 'buzzerWinnerId', 'buzzerWinnerName', 'buzzerWinnerAvatar', 'buzzerWinnerAtMs', 'buzzerBlockedIds', 'roundCorrectIds', 'revealSummary', 'roundStartedAtMs', 'updatedAtMs', 'createdAtMs'])
-        && incoming().keys().hasOnly(['code', 'title', 'hostToken', 'hostName', 'category', 'difficulty', 'answerMode', 'currentRoundMode', 'durationSec', 'showOptionsOnTv', 'questionIds', 'questionCount', 'currentIndex', 'phase', 'buzzerWinnerId', 'buzzerWinnerName', 'buzzerWinnerAvatar', 'buzzerWinnerAtMs', 'buzzerBlockedIds', 'roundCorrectIds', 'revealSummary', 'roundStartedAtMs', 'updatedAtMs', 'createdAtMs', 'gameVariant', 'doublePointsFinal', 'powerUpsEnabled', 'teamCount', 'maxLives', 'paused', 'pausedAtMs', 'bonusTimeSec', 'stealActive', 'currentQuestionStatement', 'currentQuestionIsTrue', 'currentQuestionNumericAnswer', 'currentQuestionNumericUnit', 'awardSummary', 'remotePin', 'wagerFinalEnabled', 'wagerOpen', 'roundDoubleActive', 'wheelState', 'clueStage', 'bombHolderId', 'bombHolderName', 'bombDeadlineMs', 'bombPassCount', 'aiScore', 'aiDifficulty', 'aiName', 'customQuestions', 'pollPrompt', 'soundEvent', 'roundSeed'])
+        && incoming().keys().hasOnly(['code', 'title', 'hostToken', 'hostName', 'category', 'difficulty', 'answerMode', 'currentRoundMode', 'durationSec', 'showOptionsOnTv', 'questionIds', 'questionCount', 'currentIndex', 'phase', 'buzzerWinnerId', 'buzzerWinnerName', 'buzzerWinnerAvatar', 'buzzerWinnerAtMs', 'buzzerBlockedIds', 'roundCorrectIds', 'revealSummary', 'roundStartedAtMs', 'updatedAtMs', 'createdAtMs', 'gameVariant', 'doublePointsFinal', 'powerUpsEnabled', 'teamCount', 'maxLives', 'paused', 'pausedAtMs', 'bonusTimeSec', 'stealActive', 'currentQuestionStatement', 'currentQuestionIsTrue', 'currentQuestionNumericAnswer', 'currentQuestionNumericUnit', 'awardSummary', 'remotePin', 'wagerFinalEnabled', 'wagerOpen', 'roundDoubleActive', 'wheelState', 'clueStage', 'bombHolderId', 'bombHolderName', 'bombDeadlineMs', 'bombPassCount', 'aiScore', 'aiDifficulty', 'aiName', 'customQuestions', 'pollPrompt', 'soundEvent', 'roundSeed', 'youtubeUrl', 'youtubeVideoId', 'youtubePlaying', 'youtubePointsCorrect', 'youtubePointsWrong', 'youtubeAllowPlayerQueue'])
         && incoming().code == roomCode
         && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 64
         && incoming().hostToken is string && incoming().hostToken.size() >= 12 && incoming().hostToken.size() <= 40
         && incoming().hostName is string && incoming().hostName.size() >= 1 && incoming().hostName.size() <= 32
         && incoming().answerMode in ['buzzer', 'mcq', 'typing', 'mix']
-        && incoming().currentRoundMode in ['buzzer', 'mcq', 'typing', 'estimate', 'truefalse', 'clue', 'bomb', 'poll']
+        && incoming().currentRoundMode in ['buzzer', 'mcq', 'typing', 'estimate', 'truefalse', 'clue', 'bomb', 'poll', 'youtube_buzzer']
         && incoming().durationSec is int && incoming().durationSec >= 0 && incoming().durationSec <= 120
         && incoming().showOptionsOnTv is bool
         && incoming().questionIds is list && incoming().questionIds.size() >= 3 && incoming().questionIds.size() <= 30
         && incoming().questionCount is int && incoming().questionCount == incoming().questionIds.size()
         && incoming().currentIndex is int && incoming().currentIndex >= 0 && incoming().currentIndex <= incoming().questionCount
         && incoming().phase == 'waiting'
-        && (!('gameVariant' in incoming()) || incoming().gameVariant in ['classic', 'team', 'steal', 'estimate', 'truefalse', 'survival_family', 'marathon', 'wheel', 'clue_reveal', 'pass_bomb', 'coop_ai', 'poll'])
+        && (!('gameVariant' in incoming()) || incoming().gameVariant in ['classic', 'team', 'steal', 'estimate', 'truefalse', 'survival_family', 'marathon', 'wheel', 'clue_reveal', 'pass_bomb', 'coop_ai', 'poll', 'youtube_quiz'])
         && (!('doublePointsFinal' in incoming()) || incoming().doublePointsFinal is bool)
         && (!('powerUpsEnabled' in incoming()) || incoming().powerUpsEnabled is bool)
         && (!('teamCount' in incoming()) || (incoming().teamCount is int && incoming().teamCount >= 2 && incoming().teamCount <= 4))
@@ -886,7 +886,13 @@ service cloud.firestore {
         && (!('aiName' in incoming()) || (incoming().aiName is string && incoming().aiName.size() <= 32))
         && (!('customQuestions' in incoming()) || (incoming().customQuestions is list && incoming().customQuestions.size() <= 15))
         && (!('pollPrompt' in incoming()) || (incoming().pollPrompt is string && incoming().pollPrompt.size() <= 180))
-        && (!('roundSeed' in incoming()) || incoming().roundSeed is int);
+        && (!('roundSeed' in incoming()) || incoming().roundSeed is int)
+        && (!('youtubeUrl' in incoming()) || (incoming().youtubeUrl is string && incoming().youtubeUrl.size() <= 300))
+        && (!('youtubeVideoId' in incoming()) || (incoming().youtubeVideoId is string && incoming().youtubeVideoId.size() <= 24))
+        && (!('youtubePlaying' in incoming()) || incoming().youtubePlaying is bool)
+        && (!('youtubePointsCorrect' in incoming()) || (incoming().youtubePointsCorrect is int && incoming().youtubePointsCorrect >= -500 && incoming().youtubePointsCorrect <= 1000))
+        && (!('youtubePointsWrong' in incoming()) || (incoming().youtubePointsWrong is int && incoming().youtubePointsWrong >= -500 && incoming().youtubePointsWrong <= 1000))
+        && (!('youtubeAllowPlayerQueue' in incoming()) || incoming().youtubeAllowPlayerQueue is bool);
       allow update: if isValidRoomCode(roomCode)
         && incoming().code == existing().code
         && incoming().hostToken == existing().hostToken
@@ -900,12 +906,12 @@ service cloud.firestore {
               && incoming().questionCount == incoming().questionIds.size())
         )
         && incoming().phase in ['waiting', 'question', 'buzzed', 'voting', 'reveal', 'finished']
-        && incoming().currentRoundMode in ['buzzer', 'mcq', 'typing', 'estimate', 'truefalse', 'clue', 'bomb', 'poll']
+        && incoming().currentRoundMode in ['buzzer', 'mcq', 'typing', 'estimate', 'truefalse', 'clue', 'bomb', 'poll', 'youtube_buzzer']
         && incoming().currentIndex is int && incoming().currentIndex >= 0 && incoming().currentIndex <= incoming().questionCount
         && incoming().buzzerWinnerId is string && incoming().buzzerWinnerId.size() <= 64
         && incoming().buzzerWinnerName is string && incoming().buzzerWinnerName.size() <= 32
         && incoming().revealSummary is string && incoming().revealSummary.size() <= 240
-        && (!('gameVariant' in incoming()) || incoming().gameVariant in ['classic', 'team', 'steal', 'estimate', 'truefalse', 'survival_family', 'marathon', 'wheel', 'clue_reveal', 'pass_bomb', 'coop_ai', 'poll'])
+        && (!('gameVariant' in incoming()) || incoming().gameVariant in ['classic', 'team', 'steal', 'estimate', 'truefalse', 'survival_family', 'marathon', 'wheel', 'clue_reveal', 'pass_bomb', 'coop_ai', 'poll', 'youtube_quiz'])
         && (!('doublePointsFinal' in incoming()) || incoming().doublePointsFinal is bool)
         && (!('powerUpsEnabled' in incoming()) || incoming().powerUpsEnabled is bool)
         && (!('teamCount' in incoming()) || (incoming().teamCount is int && incoming().teamCount >= 2 && incoming().teamCount <= 4))
@@ -934,7 +940,13 @@ service cloud.firestore {
         && (!('pollPrompt' in incoming()) || (incoming().pollPrompt is string && incoming().pollPrompt.size() <= 180))
         && (!('roundSeed' in incoming()) || incoming().roundSeed is int)
         && (!('wheelState' in incoming()) || incoming().wheelState is map)
-        && (!('soundEvent' in incoming()) || incoming().soundEvent is map);
+        && (!('soundEvent' in incoming()) || incoming().soundEvent is map)
+        && (!('youtubeUrl' in incoming()) || (incoming().youtubeUrl is string && incoming().youtubeUrl.size() <= 300))
+        && (!('youtubeVideoId' in incoming()) || (incoming().youtubeVideoId is string && incoming().youtubeVideoId.size() <= 24))
+        && (!('youtubePlaying' in incoming()) || incoming().youtubePlaying is bool)
+        && (!('youtubePointsCorrect' in incoming()) || (incoming().youtubePointsCorrect is int && incoming().youtubePointsCorrect >= -500 && incoming().youtubePointsCorrect <= 1000))
+        && (!('youtubePointsWrong' in incoming()) || (incoming().youtubePointsWrong is int && incoming().youtubePointsWrong >= -500 && incoming().youtubePointsWrong <= 1000))
+        && (!('youtubeAllowPlayerQueue' in incoming()) || incoming().youtubeAllowPlayerQueue is bool);
       allow delete: if isValidRoomCode(roomCode) && isSuperAdmin();
 
       match /players/{playerId} {
@@ -945,9 +957,9 @@ service cloud.firestore {
           && incoming().id == playerId
           && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 32
           && incoming().avatarId is string && incoming().avatarId.size() >= 1 && incoming().avatarId.size() <= 24
-          && incoming().score is int && incoming().score >= 0 && incoming().score <= 100000
-          && incoming().correctCount is int && incoming().correctCount >= 0 && incoming().correctCount <= 30
-          && incoming().streak is int && incoming().streak >= 0 && incoming().streak <= 30
+          && incoming().score is int && incoming().score >= -100000 && incoming().score <= 100000
+          && incoming().correctCount is int && incoming().correctCount >= 0 && incoming().correctCount <= 200
+          && incoming().streak is int && incoming().streak >= 0 && incoming().streak <= 50
           && (!('teamId' in incoming()) || incoming().teamId in ['merah', 'biru', 'hijau', 'kuning'])
           && (!('lives' in incoming()) || (incoming().lives is int && incoming().lives >= 0 && incoming().lives <= 5))
           && (!('eliminated' in incoming()) || incoming().eliminated is bool)
@@ -955,7 +967,7 @@ service cloud.firestore {
           && (!('activeDoublePoints' in incoming()) || incoming().activeDoublePoints is bool)
           && (!('stealCount' in incoming()) || (incoming().stealCount is int && incoming().stealCount >= 0 && incoming().stealCount <= 30))
           && (!('fastCount' in incoming()) || (incoming().fastCount is int && incoming().fastCount >= 0 && incoming().fastCount <= 30))
-          && (!('maxStreak' in incoming()) || (incoming().maxStreak is int && incoming().maxStreak >= 0 && incoming().maxStreak <= 30))
+          && (!('maxStreak' in incoming()) || (incoming().maxStreak is int && incoming().maxStreak >= 0 && incoming().maxStreak <= 50))
           && (!('uid' in incoming()) || (incoming().uid is string && incoming().uid.size() <= 64))
           && (!('photoUrl' in incoming()) || (incoming().photoUrl is string && incoming().photoUrl.size() <= 600 && incoming().photoUrl.matches('^https://.*')))
           && (!('pendingWager' in incoming()) || (incoming().pendingWager is int && incoming().pendingWager >= 0 && incoming().pendingWager <= 100000))
@@ -981,7 +993,7 @@ service cloud.firestore {
           && incoming().keys().hasAll(['playerId', 'displayName', 'avatarId', 'roundIndex', 'roundMode', 'isAutoCorrect', 'submittedAtMs'])
           && incoming().keys().hasOnly(['playerId', 'displayName', 'avatarId', 'roundIndex', 'roundMode', 'selectedIndex', 'typedText', 'isAutoCorrect', 'overrideApproved', 'submittedAtMs', 'numericGuess', 'tfChoice', 'usedDoublePoints'])
           && incoming().playerId == answerId
-          && incoming().roundMode in ['buzzer', 'mcq', 'typing', 'estimate', 'truefalse', 'clue', 'bomb', 'poll']
+          && incoming().roundMode in ['buzzer', 'mcq', 'typing', 'estimate', 'truefalse', 'clue', 'bomb', 'poll', 'youtube_buzzer']
           && incoming().isAutoCorrect is bool
           && incoming().roundIndex is int && incoming().roundIndex >= 0 && incoming().roundIndex <= 30
           && (!('typedText' in incoming()) || (incoming().typedText is string && incoming().typedText.size() <= 120))
@@ -1547,7 +1559,7 @@ service cloud.firestore {
       allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin())
         && incoming().uid == userId
         && incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 1000000
-        && incoming().ownedIds is list && incoming().ownedIds.size() <= 120
+        && incoming().ownedIds is list && incoming().ownedIds.size() <= 200
         && incoming().equipped is map
         && incoming().updatedAtMs is int;
       allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());

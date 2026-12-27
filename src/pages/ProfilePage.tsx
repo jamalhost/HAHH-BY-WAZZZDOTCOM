@@ -167,13 +167,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <section className={`rounded-3xl border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft ${equippedTheme?.previewClass || 'bg-white dark:bg-slate-900'}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="flex items-center gap-4 shrink-0">
-            <div className={`relative rounded-2xl p-0.5 shrink-0 ${equippedFrame?.previewClass || ''}`}>
+            <div className={`relative rounded-2xl shrink-0 ${equippedFrame?.isAnimated ? '' : 'p-0.5'} ${equippedFrame?.previewClass || ''}`}>
               <AvatarBadge avatarId={progress.avatarId} photoUrl={photoUrl} size="xl" online={Boolean(user)} />
               {equippedFrame?.imageUrl && (
                 <img
                   src={equippedFrame.imageUrl}
                   alt={equippedFrame.name}
-                  className="absolute inset-0 w-full h-full object-contain pointer-events-none rounded-2xl"
+                  className="absolute inset-0 z-10 w-full h-full object-contain pointer-events-none rounded-2xl"
                 />
               )}
             </div>

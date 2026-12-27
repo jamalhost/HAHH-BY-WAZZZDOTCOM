@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BellRing, Pause, Play, Tv } from 'lucide-react';
+import { BellRing, ExternalLink, Pause, Play, Tv } from 'lucide-react';
 
 interface FamilyYouTubePlayerProps {
   videoId: string;
@@ -8,37 +8,26 @@ interface FamilyYouTubePlayerProps {
   onManualPlayPause?: (playing: boolean) => void;
 }
 
-declare global {
-  interface Window {
-    YT?: {
-      Player: new (
-        el: HTMLElement | string,
-        opts: {
-          videoId: string;
-          playerVars?: Record<string, string | number>;
-          events?: {
-            onReady?: (e: { target: YTPlayerHandle }) => void;
-            onStateChange?: (e: { data: number }) => void;
-          };
-        }
-      ) => YTPlayerHandle;
-    };
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-interface YTPlayerHandle {
-  playVideo: () => void;
-  pauseVideo: () => void;
-  loadVideoById: (id: string) => void;
-  destroy: () => void;
-}
-
-function sendIframeCommand(iframe: HTMLIFrameElement | null, func: 'playVideo' | 'pauseVideo') {
+function sendIframeCommand(
+  iframe: HTMLIFrameElement | null,
+  func: 'playVideo' | 'pauseVideo'
+) {
   if (!iframe?.contentWindow) return;
   try {
     iframe.contentWindow.postMessage(
       JSON.stringify({ event: 'command', func, args: [] }),
+      '*'
+    );
+  } catch {
+    // ignore cross-origin restrictions
+  }
+}
+
+function sendListeningHandshake(iframe: HTMLIFrameElement | null) {
+  if (!iframe?.contentWindow) return;
+  try {
+    iframe.contentWindow.postMessage(
+      JSON.stringify({ event: 'listening', id: 'hah_yt_player', channel: 'widget' }),
       '*'
     );
   } catch {
@@ -55,17 +44,45 @@ export const FamilyYouTubePlayer: React.FC<FamilyYouTubePlayerProps> = ({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [iframeLoaded, setIframeLoaded] = useState(false);
 
-  // Sync play/pause via YouTube IFrame postMessage API (zero race conditions, works across reloads)
+  // Reset loaded flag whenever video changes so commands wait for the new iframe
+  useEffect(() => {
+    setIframeLoaded(false);
+  }, [videoId]);
+
+  // Sync play/pause via YouTube IFrame postMessage API with staggered retries for TV browsers
   useEffect(() => {
     if (!videoId || !iframeLoaded) return;
     const cmd = playing ? 'playVideo' : 'pauseVideo';
+    sendListeningHandshake(iframeRef.current);
     sendIframeCommand(iframeRef.current, cmd);
-    // Double-send slightly later for TV browsers that finish buffering slowly
-    const timer = window.setTimeout(() => {
-      sendIframeCommand(iframeRef.current, cmd);
-    }, 180);
-    return () => window.clearTimeout(timer);
+    const t1 = window.setTimeout(() => sendIframeCommand(iframeRef.current, cmd), 180);
+    const t2 = window.setTimeout(() => sendIframeCommand(iframeRef.current, cmd), 550);
+    const t3 = window.setTimeout(() => sendIframeCommand(iframeRef.current, cmd), 1100);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
   }, [playing, videoId, iframeLoaded]);
+
+  // Also re-apply pause/play right when YouTube iframe broadcasts its ready event
+  useEffect(() => {
+    if (!videoId) return;
+    const onMessage = (ev: MessageEvent) => {
+      if (typeof ev.origin === 'string' && !ev.origin.includes('youtube')) return;
+      if (ev.source !== iframeRef.current?.contentWindow) return;
+      try {
+        const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+        if (data?.event === 'onReady' || data?.event === 'initialDelivery') {
+          sendIframeCommand(iframeRef.current, playing ? 'playVideo' : 'pauseVideo');
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [videoId, playing]);
 
   if (!videoId) {
     return (
@@ -75,7 +92,7 @@ export const FamilyYouTubePlayer: React.FC<FamilyYouTubePlayerProps> = ({
           Belum Ada Video YouTube Diputar
         </p>
         <p className="text-sm text-slate-300 max-w-md">
-          Tempel link video YouTube quiz di bawah ini (youtube.com/watch?v=... atau youtu.be/...) untuk langsung mulai bermain dengan bel!
+          Tempel link video YouTube quiz di bawah ini (youtube.com/watch?v=... atau youtu.be/...) lalu tekan Putar Video.
         </p>
       </div>
     );
@@ -99,6 +116,7 @@ export const FamilyYouTubePlayer: React.FC<FamilyYouTubePlayerProps> = ({
           title="YouTube Quiz Player"
           onLoad={() => {
             setIframeLoaded(true);
+            sendListeningHandshake(iframeRef.current);
             sendIframeCommand(iframeRef.current, playing ? 'playVideo' : 'pauseVideo');
           }}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -118,14 +136,24 @@ export const FamilyYouTubePlayer: React.FC<FamilyYouTubePlayerProps> = ({
         )}
       </div>
 
-      {onManualPlayPause && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="font-bold text-slate-300">
             Status Video:{' '}
             <strong className={playing ? 'text-emerald-400' : 'text-[#FACC15]'}>
               {playing ? 'Sedang Diputar' : 'Dijeda (Pause)'}
             </strong>
           </span>
+          <a
+            href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-bold text-sky-300 hover:underline"
+          >
+            <ExternalLink className="w-3.5 h-3.5" /> Buka di YouTube
+          </a>
+        </div>
+        {onManualPlayPause && (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -142,8 +170,8 @@ export const FamilyYouTubePlayer: React.FC<FamilyYouTubePlayerProps> = ({
               <Pause className="w-3.5 h-3.5 fill-current" /> Pause
             </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
