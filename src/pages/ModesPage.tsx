@@ -619,7 +619,7 @@ export const ModesPage: React.FC<ModesPageProps> = ({
                 Atlas Nusantara (38 Provinsi)
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Jelajahi & ikuti kuis ibu kota, makanan khas, rumah adat, dan lagu daerah seluruh Indonesia.
+                Solo &amp; Multiplayer! Jelajahi &amp; ikuti kuis ibu kota, makanan khas, rumah adat, dan lagu daerah seluruh Indonesia.
               </p>
             </button>
 
@@ -632,10 +632,10 @@ export const ModesPage: React.FC<ModesPageProps> = ({
                 <Smile className="w-5 h-5" />
               </div>
               <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
-                Tebak Emoji, Siluet & Audio
+                Tebak Emoji, Siluet &amp; Audio
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Mode visual SVG tajam, teka-teki emoji, dan tebak melodi synth Web Audio 100% offline.
+                Solo &amp; Multiplayer! Mode visual SVG tajam, teka-teki emoji, dan tebak melodi synth Web Audio.
               </p>
             </button>
 
@@ -648,26 +648,10 @@ export const ModesPage: React.FC<ModesPageProps> = ({
                 <Coins className="w-5 h-5" />
               </div>
               <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
-                Toko Koin & Kosmetik
+                Toko Koin &amp; Kosmetik
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Non-pay-to-win! Tukar koin bermain untuk bingkai avatar, tema TV, tema profil & badge chat.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('squads')}
-              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-emerald-500 transition cursor-pointer"
-            >
-              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
-                <Shield className="w-5 h-5" />
-              </div>
-              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
-                Klan / Squad Keluarga
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Buat atau gabung tim pakai kode 6 karakter, ngobrol di chat squad, dan naikkan peringkat.
+                Non-pay-to-win! Tukar koin bermain untuk bingkai avatar, tema TV, tema profil, badge &amp; badge custom.
               </p>
             </button>
 
@@ -683,7 +667,7 @@ export const ModesPage: React.FC<ModesPageProps> = ({
                 Kirim Soal Komunitas
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Kirim soal kreasimu (termasuk rumus opsional) untuk dimoderasi admin & raih badge Kontributor.
+                Kirim soal kreasimu (termasuk rumus opsional) untuk dimoderasi admin &amp; raih badge Kontributor.
               </p>
             </button>
           </div>

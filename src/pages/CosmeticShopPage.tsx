@@ -1,13 +1,28 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Check, Coins, ShieldCheck, Sparkles, Tv, User, MessageSquare } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Coins,
+  MessageSquare,
+  ShieldCheck,
+  Sparkles,
+  Tv,
+  User,
+  Wand2,
+} from 'lucide-react';
 import {
   buyCosmeticItem,
-  COSMETIC_CATALOG,
+  buyCustomBadge,
+  CosmeticItem,
   CosmeticSlot,
   CosmeticWallet,
+  CUSTOM_BADGE_ID,
+  CUSTOM_BADGE_PRICE,
   equipCosmeticItem,
+  getAllCosmetics,
   saveCosmeticWallet,
 } from '../game/upgradeStore';
+import { subscribeCustomCosmetics, syncWalletToCloud } from '../lib/cosmeticsService';
 import { AvatarBadge } from '../components/AvatarBadge';
 
 interface CosmeticShopPageProps {
@@ -15,6 +30,7 @@ interface CosmeticShopPageProps {
   displayName: string;
   avatarId: string;
   photoUrl?: string | null;
+  userUid?: string;
   onWalletChange: (next: CosmeticWallet) => void;
   onBack: () => void;
   onShowToast?: (msg: string) => void;
@@ -27,34 +43,72 @@ const SLOT_TABS: Array<{ id: CosmeticSlot; label: string; Icon: React.ComponentT
   { id: 'chat_badge', label: 'Badge Chat', Icon: MessageSquare },
 ];
 
+const BADGE_BG_PRESETS = ['#111827', '#2563EB', '#A855F7', '#FF5C8A', '#FACC15', '#10B981', '#EF4444', '#06B6D4'];
+const BADGE_TEXT_PRESETS = ['#FFFFFF', '#FACC15', '#111827', '#67E8F9', '#FDE047'];
+
 export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   wallet,
   displayName,
   avatarId,
   photoUrl,
+  userUid,
   onWalletChange,
   onBack,
   onShowToast,
 }) => {
   const [slot, setSlot] = useState<CosmeticSlot>('frame');
-  const items = COSMETIC_CATALOG.filter((c) => c.slot === slot);
+  const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
+
+  // Custom badge creator state
+  const [customText, setCustomText] = useState(wallet.customBadge?.text || '');
+  const [customBgHex, setCustomBgHex] = useState(wallet.customBadge?.bgHex || '#111827');
+  const [customTextHex, setCustomTextHex] = useState(wallet.customBadge?.textHex || '#FACC15');
+
+  useEffect(() => {
+    const unsub = subscribeCustomCosmetics((items) => setAdminCosmetics(items));
+    return unsub;
+  }, []);
+
+  const allItems = useMemo(() => getAllCosmetics(adminCosmetics), [adminCosmetics]);
+  const items = useMemo(() => allItems.filter((c) => c.slot === slot), [allItems, slot]);
+
+  const commitWallet = (next: CosmeticWallet) => {
+    saveCosmeticWallet(next);
+    onWalletChange(next);
+    if (userUid) {
+      void syncWalletToCloud(userUid, next);
+    }
+  };
 
   const handleBuy = (id: string, name: string) => {
-    const res = buyCosmeticItem(wallet, id);
+    const res = buyCosmeticItem(wallet, id, adminCosmetics);
     if (!res.ok) {
       onShowToast?.(res.reason || 'Koin belum cukup.');
       return;
     }
-    saveCosmeticWallet(res.wallet);
-    onWalletChange(res.wallet);
+    commitWallet(res.wallet);
     onShowToast?.(`${name} berhasil dibeli & langsung dipakai!`);
   };
 
   const handleEquip = (id: string, name: string) => {
-    const next = equipCosmeticItem(wallet, id);
-    saveCosmeticWallet(next);
-    onWalletChange(next);
+    const next = equipCosmeticItem(wallet, id, adminCosmetics);
+    commitWallet(next);
     onShowToast?.(`${name} sedang digunakan.`);
+  };
+
+  const handleBuyCustomBadge = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = buyCustomBadge(wallet, {
+      text: customText,
+      bgHex: customBgHex,
+      textHex: customTextHex,
+    });
+    if (!res.ok) {
+      onShowToast?.(res.reason || 'Gagal membuat badge custom.');
+      return;
+    }
+    commitWallet(res.wallet);
+    onShowToast?.(`Badge custom "${res.wallet.customBadge?.text}" aktif!`);
   };
 
   return (
@@ -71,11 +125,11 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
           </button>
           <div>
             <h1 className="font-display font-extrabold text-2xl md:text-3xl text-slate-900 dark:text-white">
-              Toko Koin & Kosmetik
+              Toko Koin &amp; Kosmetik
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              100% Non-Pay-to-Win · Semua koin didapat murni dari bermain kuis.
+              100% Non-Pay-to-Win · {allItems.length} koleksi bingkai, tema &amp; badge.
             </p>
           </div>
         </div>
@@ -93,6 +147,7 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
       <div className="flex flex-wrap gap-2">
         {SLOT_TABS.map(({ id, label, Icon }) => {
           const active = slot === id;
+          const count = allItems.filter((c) => c.slot === id).length;
           return (
             <button
               key={id}
@@ -106,10 +161,125 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
             >
               <Icon className="w-4 h-4" />
               {label}
+              <span className="text-[11px] opacity-80">({count})</span>
             </button>
           );
         })}
       </div>
+
+      {/* Custom Badge Builder (only on Chat Badge tab) */}
+      {slot === 'chat_badge' && (
+        <form
+          onSubmit={handleBuyCustomBadge}
+          className="rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-purple-950 border-2 border-[#FACC15] p-5 text-white space-y-4 hah-card-shadow-soft"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-[#FACC15] text-[#111827] inline-flex items-center justify-center">
+                <Wand2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display font-extrabold text-lg">Buat Badge Custom Sendiri</h2>
+                <p className="text-xs text-slate-300">
+                  Tulis teks &amp; warna unikmu sendiri (2–14 huruf). Lebih eksklusif dari badge biasa!
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#FACC15]/20 border border-[#FACC15]/50 px-3 py-1.5 text-xs font-extrabold text-[#FACC15]">
+              <Coins className="w-4 h-4" />
+              {CUSTOM_BADGE_PRICE.toLocaleString('id-ID')} Koin
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-200">Teks Badge (2–14 karakter)</label>
+              <input
+                type="text"
+                maxLength={14}
+                value={customText}
+                onChange={(e) => setCustomText(e.target.value.toUpperCase())}
+                placeholder="Contoh: KING HAH"
+                className="w-full rounded-xl bg-white/10 border border-white/20 px-3.5 py-2.5 text-sm font-extrabold uppercase tracking-wide text-white placeholder:text-white/40"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold text-slate-200">Warna Latar &amp; Teks</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {BADGE_BG_PRESETS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setCustomBgHex(hex)}
+                    aria-label={`Latar ${hex}`}
+                    className={`w-6 h-6 rounded-lg border-2 cursor-pointer ${
+                      customBgHex === hex ? 'border-white scale-110' : 'border-white/20'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+                <span className="mx-1 text-white/40">|</span>
+                {BADGE_TEXT_PRESETS.map((hex) => (
+                  <button
+                    key={`t_${hex}`}
+                    type="button"
+                    onClick={() => setCustomTextHex(hex)}
+                    aria-label={`Teks ${hex}`}
+                    className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                      customTextHex === hex ? 'border-[#FACC15] scale-110' : 'border-white/30'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="rounded-xl bg-white/10 px-3 py-2 flex items-center justify-center gap-2 text-sm">
+                <span className="font-bold truncate">{displayName.slice(0, 12)}</span>
+                <span
+                  className="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold tracking-wide"
+                  style={{ backgroundColor: customBgHex, color: customTextHex }}
+                >
+                  {customText.trim() || 'CUSTOM'}
+                </span>
+              </div>
+              <button
+                type="submit"
+                disabled={wallet.coins < CUSTOM_BADGE_PRICE || customText.trim().length < 2}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FACC15] text-[#111827] border-2 border-[#111827] py-2.5 text-sm font-extrabold disabled:opacity-45 cursor-pointer"
+              >
+                <Coins className="w-4 h-4" />
+                {wallet.customBadge ? 'Ganti & Beli' : 'Beli Badge Custom'} · {CUSTOM_BADGE_PRICE}
+              </button>
+            </div>
+          </div>
+
+          {wallet.customBadge && (
+            <div className="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-2 text-emerald-300 font-bold">
+                Badge custom aktifmu:
+                <span
+                  className="px-2 py-0.5 rounded-md font-extrabold"
+                  style={{ backgroundColor: wallet.customBadge.bgHex, color: wallet.customBadge.textHex }}
+                >
+                  {wallet.customBadge.text}
+                </span>
+              </span>
+              {wallet.equipped.chat_badge !== CUSTOM_BADGE_ID && (
+                <button
+                  type="button"
+                  onClick={() => handleEquip(CUSTOM_BADGE_ID, `Badge ${wallet.customBadge?.text}`)}
+                  className="rounded-lg bg-white text-[#111827] font-bold px-3 py-1 cursor-pointer"
+                >
+                  Pakai Kembali
+                </button>
+              )}
+            </div>
+          )}
+        </form>
+      )}
 
       {/* Catalog Grid */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -130,8 +300,15 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
               {/* Live Visual Preview */}
               <div className="h-28 rounded-2xl bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center p-4 overflow-hidden">
                 {item.slot === 'frame' && (
-                  <div className={`rounded-2xl p-1 ${item.previewClass}`}>
+                  <div className={`relative rounded-2xl p-1 ${item.previewClass}`}>
                     <AvatarBadge avatarId={avatarId} photoUrl={photoUrl} size="lg" />
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.name}
+                        className="absolute inset-0 w-full h-full object-contain pointer-events-none rounded-2xl"
+                      />
+                    )}
                   </div>
                 )}
                 {item.slot === 'tv_theme' && (
@@ -147,10 +324,10 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
                   <div className={`w-full h-full rounded-xl border border-slate-300 dark:border-slate-600 p-3 flex items-center gap-3 ${item.previewClass}`}>
                     <AvatarBadge avatarId={avatarId} photoUrl={photoUrl} size="sm" />
                     <div className="min-w-0">
-                      <p className="font-display font-extrabold text-sm truncate text-slate-900 dark:text-white">
+                      <p className="font-display font-extrabold text-sm truncate">
                         {displayName}
                       </p>
-                      <p className="text-[11px] text-slate-500">Kartu Profil</p>
+                      <p className="text-[11px] opacity-75">Kartu Profil</p>
                     </div>
                   </div>
                 )}
@@ -170,14 +347,21 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
 
               <div className="flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                  <h2 className="font-display font-extrabold text-base text-slate-900 dark:text-white truncate">
                     {item.name}
                   </h2>
-                  {equipped && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
-                      <Check className="w-3 h-3" /> Dipakai
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {item.isAdminUploaded && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/70 text-[#A855F7] text-[9px] font-extrabold">
+                        BARU
+                      </span>
+                    )}
+                    {equipped && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
+                        <Check className="w-3 h-3" /> Dipakai
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{item.description}</p>
               </div>
@@ -207,7 +391,7 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
                   }`}
                 >
                   <Coins className="w-4 h-4" />
-                  Beli · {item.price} Koin
+                  Beli · {item.price.toLocaleString('id-ID')} Koin
                 </button>
               )}
             </div>

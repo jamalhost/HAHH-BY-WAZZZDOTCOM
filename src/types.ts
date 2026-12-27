@@ -55,7 +55,6 @@ export type PageRoute =
   | 'smart_review'
   | 'nusantara'
   | 'media_quiz'
-  | 'squads'
   | 'creator';
 
 export type WorldContinent =

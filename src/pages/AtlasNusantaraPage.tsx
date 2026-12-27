@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Compass, MapPin, Play, RotateCcw, Search, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Compass, Loader2, MapPin, Play, RotateCcw, Search, Users, XCircle } from 'lucide-react';
 import {
   buildNusantaraQuestions,
   INDONESIA_PROVINCES,
@@ -8,10 +8,14 @@ import {
   NusantaraQuizKind,
   NusantaraRegion,
 } from '../data/atlasNusantara';
+import { createFamilyRoom } from '../lib/familyService';
+import type { FamilyCustomQuestion } from '../types/family';
 
 interface AtlasNusantaraPageProps {
   onBack: () => void;
   onAwardCoins?: (coins: number, label: string) => void;
+  hostName?: string;
+  onOpenMultiplayerRoom?: (roomCode: string) => void;
 }
 
 const KIND_OPTIONS: Array<{ id: NusantaraQuizKind; label: string }> = [
@@ -22,10 +26,51 @@ const KIND_OPTIONS: Array<{ id: NusantaraQuizKind; label: string }> = [
   { id: 'song', label: 'Lagu Daerah' },
 ];
 
-export const AtlasNusantaraPage: React.FC<AtlasNusantaraPageProps> = ({ onBack, onAwardCoins }) => {
+export const AtlasNusantaraPage: React.FC<AtlasNusantaraPageProps> = ({
+  onBack,
+  onAwardCoins,
+  hostName = 'Host Nusantara',
+  onOpenMultiplayerRoom,
+}) => {
   const [region, setRegion] = useState<NusantaraRegion | 'semua'>('semua');
   const [query, setQuery] = useState('');
   const [quizKind, setQuizKind] = useState<NusantaraQuizKind>('mix');
+  const [creatingMp, setCreatingMp] = useState(false);
+
+  const handleStartMultiplayer = async () => {
+    if (!onOpenMultiplayerRoom) return;
+    setCreatingMp(true);
+    try {
+      const built = buildNusantaraQuestions(quizKind, region, 12, Date.now());
+      const customQuestions: FamilyCustomQuestion[] = built.map((q, idx) => ({
+        id: `nus_${idx}_${Date.now().toString(36)}`,
+        question: q.prompt,
+        options: [q.options[0], q.options[1], q.options[2], q.options[3]],
+        answerIndex: q.correctIndex as 0 | 1 | 2 | 3,
+        category: 'sejarah',
+        explanation: q.explanation,
+      }));
+      const res = await createFamilyRoom({
+        title: `Atlas Nusantara (${region === 'semua' ? '38 Provinsi' : region})`,
+        hostName,
+        category: 'sejarah',
+        difficulty: 'sedang',
+        answerMode: 'mcq',
+        durationSec: 20,
+        questionCount: customQuestions.length,
+        showOptionsOnTv: true,
+        questionPool: [],
+        gameVariant: 'classic',
+        customQuestions,
+        customOnly: true,
+      });
+      onOpenMultiplayerRoom(res.code);
+    } catch {
+      // ignore error silently or let user retry
+    } finally {
+      setCreatingMp(false);
+    }
+  };
 
   // Quiz state
   const [questions, setQuestions] = useState<NusantaraQuestion[] | null>(null);
@@ -225,14 +270,27 @@ export const AtlasNusantaraPage: React.FC<AtlasNusantaraPageProps> = ({ onBack, 
             ))}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={startQuiz}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-6 py-3.5 border-2 border-[#111827] hah-card-shadow-yellow hah-btn-press cursor-pointer shrink-0"
-        >
-          <Play className="w-4 h-4 fill-current" />
-          Mulai Kuis Nusantara
-        </button>
+        <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={startQuiz}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-sm px-5 py-3.5 border-2 border-[#111827] hah-card-shadow-yellow hah-btn-press cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            Main Solo
+          </button>
+          {onOpenMultiplayerRoom && (
+            <button
+              type="button"
+              disabled={creatingMp}
+              onClick={handleStartMultiplayer}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#2563EB] text-white font-display font-extrabold text-sm px-5 py-3.5 border-2 border-[#111827] hah-card-shadow-blue hah-btn-press cursor-pointer disabled:opacity-50"
+            >
+              {creatingMp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
+              Multiplayer
+            </button>
+          )}
+        </div>
       </section>
 
       {/* Filters */}

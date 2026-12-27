@@ -63,6 +63,7 @@ import {
   submitLeaderboardEntry,
   syncUserAccountDocs,
 } from './lib/firestoreService';
+import { subscribeMyWalletCoins, syncWalletToCloud } from './lib/cosmeticsService';
 import { submitBestRecordsForQuizRun } from './lib/bestRecordService';
 import {
   blockUser,
@@ -207,9 +208,6 @@ const AtlasNusantaraPage = React.lazy(() =>
 const MediaQuizPage = React.lazy(() =>
   import('./pages/MediaQuizPage').then((m) => ({ default: m.MediaQuizPage }))
 );
-const SquadsPage = React.lazy(() =>
-  import('./pages/SquadsPage').then((m) => ({ default: m.SquadsPage }))
-);
 const CreatorQuestionsPage = React.lazy(() =>
   import('./pages/CreatorQuestionsPage').then((m) => ({ default: m.CreatorQuestionsPage }))
 );
@@ -238,7 +236,6 @@ const ROUTE_TO_PATH: Partial<Record<PageRoute, string>> = {
   smart_review: '/review',
   nusantara: '/nusantara',
   media_quiz: '/media-quiz',
-  squads: '/squads',
   creator: '/creator',
 };
 
@@ -351,7 +348,11 @@ export default function App() {
     applyThemeToDom(settings.theme);
     applyDisplayPrefsToDom(settings);
     saveSettings(settings);
-    setBackgroundMusic(settings.musicEnabled);
+    setBackgroundMusic(
+      settings.musicEnabled,
+      settings.musicTrack ?? 'chill',
+      settings.musicVolume ?? 65
+    );
   }, [settings]);
 
   // Global Ctrl+K / Cmd+K quick search shortcut
@@ -366,17 +367,42 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Live cloud wallet sync so admin coin grants & cross-device purchases reflect immediately
+  useEffect(() => {
+    if (!user?.uid) return;
+    const unsub = subscribeMyWalletCoins(user.uid, (cloudCoins, data) => {
+      setWallet((prev) => {
+        const nextOwned = Array.isArray(data.ownedIds)
+          ? Array.from(new Set([...prev.ownedIds, ...data.ownedIds]))
+          : prev.ownedIds;
+        const next: CosmeticWallet = {
+          ...prev,
+          coins: cloudCoins,
+          ownedIds: nextOwned,
+          equipped: data.equipped ? { ...prev.equipped, ...data.equipped } : prev.equipped,
+          customBadge: data.customBadge !== undefined ? data.customBadge : prev.customBadge,
+        };
+        saveCosmeticWallet(next);
+        return next;
+      });
+    });
+    return unsub;
+  }, [user?.uid]);
+
   const handleAwardCoins = useCallback(
     (coins: number, label?: string) => {
       if (coins <= 0) return;
       setWallet((prev) => {
         const next: CosmeticWallet = { ...prev, coins: prev.coins + Math.floor(coins) };
         saveCosmeticWallet(next);
+        if (user?.uid) {
+          void syncWalletToCloud(user.uid, next);
+        }
         return next;
       });
       if (label) showToast(label);
     },
-    [showToast]
+    [showToast, user?.uid]
   );
 
   // Combine offline local bank + remote Firestore active questions (deduped by id)
@@ -875,10 +901,6 @@ export default function App() {
     }
     if (/^\/media-quiz\/?$/i.test(path)) {
       setRoute('media_quiz');
-      return true;
-    }
-    if (/^\/squads\/?$/i.test(path)) {
-      setRoute('squads');
       return true;
     }
     if (/^\/creator\/?$/i.test(path)) {
@@ -2086,6 +2108,8 @@ export default function App() {
             wallet={wallet}
             displayName={progress.displayName}
             avatarId={progress.avatarId}
+            photoUrl={user?.photoURL || null}
+            userUid={user?.uid}
             onWalletChange={setWallet}
             onBack={() => handleNavigate('modes')}
             onShowToast={showToast}
@@ -2112,6 +2136,11 @@ export default function App() {
 
         {route === 'nusantara' && (
           <AtlasNusantaraPage
+            hostName={progress.displayName}
+            onOpenMultiplayerRoom={(code) => {
+              setFamilyRoomCode(code);
+              handleNavigate('family');
+            }}
             onBack={() => handleNavigate('modes')}
             onAwardCoins={handleAwardCoins}
           />
@@ -2119,19 +2148,13 @@ export default function App() {
 
         {route === 'media_quiz' && (
           <MediaQuizPage
+            hostName={progress.displayName}
+            onOpenMultiplayerRoom={(code) => {
+              setFamilyRoomCode(code);
+              handleNavigate('family');
+            }}
             onBack={() => handleNavigate('modes')}
             onAwardCoins={handleAwardCoins}
-          />
-        )}
-
-        {route === 'squads' && (
-          <SquadsPage
-            user={user}
-            displayName={progress.displayName}
-            avatarId={progress.avatarId}
-            onSignIn={handleSignIn}
-            onBack={() => handleNavigate('friends')}
-            onShowToast={showToast}
           />
         )}
 

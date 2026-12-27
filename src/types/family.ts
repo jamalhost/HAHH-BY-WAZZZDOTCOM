@@ -17,7 +17,8 @@ export type FamilyRoundMode =
   | 'truefalse'
   | 'clue'
   | 'bomb'
-  | 'poll';
+  | 'poll'
+  | 'youtube_buzzer';
 export type FamilyGameVariant =
   | 'classic'
   | 'team'
@@ -30,7 +31,8 @@ export type FamilyGameVariant =
   | 'clue_reveal'
   | 'pass_bomb'
   | 'coop_ai'
-  | 'poll';
+  | 'poll'
+  | 'youtube_quiz';
 export type FamilyTeamId = 'merah' | 'biru' | 'hijau' | 'kuning';
 export type FamilyPowerUpId = 'fifty' | 'double' | 'freeze' | 'skip';
 export type FamilyReactionEmoji = '👏' | '🔥' | '😂' | '😱' | '🎉' | '❤️';
@@ -124,6 +126,13 @@ export interface FamilyRoom {
   pollPrompt?: string;
   soundEvent?: FamilySoundEvent;
   roundSeed?: number;
+  // Additive YouTube Quiz (Bel + Lisan) fields
+  youtubeUrl?: string;
+  youtubeVideoId?: string;
+  youtubePlaying?: boolean;
+  youtubePointsCorrect?: number;
+  youtubePointsWrong?: number;
+  youtubeAllowPlayerQueue?: boolean;
 }
 
 export interface FamilyPlayer {

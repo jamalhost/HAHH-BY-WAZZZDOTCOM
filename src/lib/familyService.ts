@@ -59,6 +59,12 @@ import {
   tallyPollVotes,
 } from '../game/familyExtras';
 import { generateRoomCode, isValidRoomCodeFormat, normalizeRoomCode } from '../game/multiplayer';
+import {
+  applySignedPlayerScore,
+  clampQuizPointSetting,
+  extractYouTubeVideoId,
+  formatPointDelta,
+} from '../game/youtubeHelper';
 import { db } from './firebase';
 
 const DEVICE_ID_KEY = 'hah_family_device_id';
@@ -207,6 +213,13 @@ function buildRoomQuestionIds(params: {
     };
   }
 
+  if (params.gameVariant === 'youtube_quiz') {
+    return {
+      ids: ['yt_0', 'yt_1', 'yt_2'],
+      cleanedCustom,
+    };
+  }
+
   if (params.customOnly && cleanedCustom.length >= 3) {
     const ids = cleanedCustom.slice(0, params.count).map((q) => q.id);
     return { ids, cleanedCustom };
@@ -248,6 +261,11 @@ export async function createFamilyRoom(params: {
   aiDifficulty?: FamilyAiDifficulty;
   customQuestions?: FamilyCustomQuestion[];
   customOnly?: boolean;
+  // YouTube Quiz (Bel + Lisan) optional config
+  youtubeUrl?: string;
+  youtubePointsCorrect?: number;
+  youtubePointsWrong?: number;
+  youtubeAllowPlayerQueue?: boolean;
 }): Promise<{ code: string; hostToken: string; remotePin: string }> {
   const clampedCount = Math.max(5, Math.min(30, Math.round(params.questionCount)));
   const clampedDuration =
@@ -336,6 +354,16 @@ export async function createFamilyRoom(params: {
         }
       : {}),
     ...(cleanedCustom.length > 0 ? { customQuestions: cleanedCustom } : {}),
+    ...(gameVariant === 'youtube_quiz'
+      ? {
+          youtubeUrl: (params.youtubeUrl || '').trim().slice(0, 300),
+          youtubeVideoId: extractYouTubeVideoId(params.youtubeUrl || '') || '',
+          youtubePlaying: false,
+          youtubePointsCorrect: clampQuizPointSetting(params.youtubePointsCorrect ?? 100, 100),
+          youtubePointsWrong: clampQuizPointSetting(params.youtubePointsWrong ?? -50, -50),
+          youtubeAllowPlayerQueue: params.youtubeAllowPlayerQueue ?? true,
+        }
+      : {}),
   };
 
   await setDoc(doc(db, 'family_rooms', code), room);
@@ -561,6 +589,9 @@ export async function pressFamilyBuzzer(params: {
       buzzerWinnerAvatar: params.player.avatarId,
       buzzerWinnerAtMs: now,
       updatedAtMs: now,
+      ...(room.gameVariant === 'youtube_quiz' || room.currentRoundMode === 'youtube_buzzer'
+        ? { youtubePlaying: false }
+        : {}),
     });
     won = true;
   });
@@ -1093,9 +1124,14 @@ export async function adjustFamilyPlayerScore(params: {
   roomCode: string;
   player: FamilyPlayer;
   delta: number;
+  allowNegative?: boolean;
 }): Promise<void> {
   const code = normalizeRoomCode(params.roomCode);
-  const nextScore = Math.max(0, Math.min(100000, params.player.score + Math.round(params.delta)));
+  const nextScore = applySignedPlayerScore(
+    params.player.score,
+    Math.round(params.delta),
+    Boolean(params.allowNegative)
+  );
   await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
     score: nextScore,
     updatedAtMs: Date.now(),
@@ -1488,3 +1524,117 @@ export async function rematchFamilyRoom(
     ...bombPatch,
   });
 }
+
+// ── YouTube Quiz (Bel + Lisan) Live Actions ──
+
+export async function updateFamilyYouTubeVideo(
+  roomCode: string,
+  url: string,
+  autoPlay = false
+): Promise<string> {
+  const videoId = extractYouTubeVideoId(url);
+  if (!videoId) {
+    throw new Error('Link YouTube tidak valid. Contoh: https://youtu.be/VIDEO_ID atau youtube.com/watch?v=...');
+  }
+  const code = normalizeRoomCode(roomCode);
+  const now = Date.now();
+  await updateDoc(doc(db, 'family_rooms', code), {
+    youtubeUrl: url.trim().slice(0, 300),
+    youtubeVideoId: videoId,
+    youtubePlaying: autoPlay,
+    phase: 'question',
+    buzzerWinnerId: '',
+    buzzerWinnerName: '',
+    buzzerWinnerAvatar: '',
+    buzzerWinnerAtMs: 0,
+    buzzerBlockedIds: [],
+    revealSummary: '',
+    updatedAtMs: now,
+  });
+  return videoId;
+}
+
+export async function setFamilyYouTubePlaying(
+  roomCode: string,
+  playing: boolean
+): Promise<void> {
+  await updateDoc(doc(db, 'family_rooms', normalizeRoomCode(roomCode)), {
+    youtubePlaying: playing,
+    updatedAtMs: Date.now(),
+  });
+}
+
+export async function updateFamilyYouTubeSettings(
+  roomCode: string,
+  params: {
+    pointsCorrect: number;
+    pointsWrong: number;
+    allowPlayerQueue: boolean;
+  }
+): Promise<void> {
+  await updateDoc(doc(db, 'family_rooms', normalizeRoomCode(roomCode)), {
+    youtubePointsCorrect: clampQuizPointSetting(params.pointsCorrect, 100),
+    youtubePointsWrong: clampQuizPointSetting(params.pointsWrong, -50),
+    youtubeAllowPlayerQueue: Boolean(params.allowPlayerQueue),
+    updatedAtMs: Date.now(),
+  });
+}
+
+export async function judgeYouTubeBuzzerWinner(params: {
+  room: FamilyRoom;
+  player: FamilyPlayer | undefined;
+  isCorrect: boolean;
+}): Promise<void> {
+  const code = normalizeRoomCode(params.room.code);
+  const now = Date.now();
+  const deltaCorrect = clampQuizPointSetting(params.room.youtubePointsCorrect ?? 100, 100);
+  const deltaWrong = clampQuizPointSetting(params.room.youtubePointsWrong ?? -50, -50);
+  const delta = params.isCorrect ? deltaCorrect : deltaWrong;
+
+  if (params.player) {
+    const nextScore = applySignedPlayerScore(params.player.score, delta, true);
+    const nextStreak = params.isCorrect ? params.player.streak + 1 : 0;
+    await updateDoc(doc(db, 'family_rooms', code, 'players', params.player.id), {
+      score: nextScore,
+      correctCount: params.isCorrect
+        ? Math.min(200, params.player.correctCount + 1)
+        : params.player.correctCount,
+      streak: Math.min(50, nextStreak),
+      maxStreak: Math.min(50, Math.max(params.player.maxStreak || 0, nextStreak)),
+      updatedAtMs: now,
+    }).catch(() => {});
+  }
+
+  const label = params.isCorrect ? 'BETUL' : 'SALAH';
+  const summary = params.player
+    ? `${params.player.displayName}: ${label} (${formatPointDelta(delta)} poin)!`
+    : `${label} (${formatPointDelta(delta)} poin)!`;
+
+  await updateDoc(doc(db, 'family_rooms', code), {
+    phase: 'reveal',
+    youtubePlaying: false,
+    roundCorrectIds: params.isCorrect && params.player ? [params.player.id] : [],
+    revealSummary: summary.slice(0, 240),
+    soundEvent: { kind: params.isCorrect ? 'correct' : 'wrong', id: `ytj_${now}`, atMs: now },
+    updatedAtMs: now,
+  });
+}
+
+export async function resumeYouTubeBuzzerRound(roomCode: string): Promise<void> {
+  const code = normalizeRoomCode(roomCode);
+  const now = Date.now();
+  await clearRoundSubcollections(code);
+  await updateDoc(doc(db, 'family_rooms', code), {
+    phase: 'question',
+    buzzerWinnerId: '',
+    buzzerWinnerName: '',
+    buzzerWinnerAvatar: '',
+    buzzerWinnerAtMs: 0,
+    buzzerBlockedIds: [],
+    roundCorrectIds: [],
+    revealSummary: '',
+    youtubePlaying: true,
+    updatedAtMs: now,
+  });
+}
+

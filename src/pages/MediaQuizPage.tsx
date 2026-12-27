@@ -1,21 +1,66 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, Music, RotateCcw, Smile, Volume2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, Loader2, Music, RotateCcw, Smile, Users, Volume2, XCircle } from 'lucide-react';
 import {
   EMOJI_REBUS_ITEMS,
   playSynthMelody,
   SVG_SILHOUETTE_ITEMS,
   SYNTH_MELODY_ITEMS,
 } from '../data/mediaQuizBank';
+import { createFamilyRoom } from '../lib/familyService';
+import type { FamilyCustomQuestion } from '../types/family';
 
 type MediaMode = 'emoji' | 'silhouette' | 'audio';
 
 interface MediaQuizPageProps {
   onBack: () => void;
   onAwardCoins?: (coins: number, label: string) => void;
+  hostName?: string;
+  onOpenMultiplayerRoom?: (roomCode: string) => void;
 }
 
-export const MediaQuizPage: React.FC<MediaQuizPageProps> = ({ onBack, onAwardCoins }) => {
+export const MediaQuizPage: React.FC<MediaQuizPageProps> = ({
+  onBack,
+  onAwardCoins,
+  hostName = 'Host Visual',
+  onOpenMultiplayerRoom,
+}) => {
   const [mode, setMode] = useState<MediaMode>('emoji');
+  const [creatingMp, setCreatingMp] = useState(false);
+
+  const handleStartMultiplayer = async () => {
+    if (!onOpenMultiplayerRoom) return;
+    setCreatingMp(true);
+    try {
+      const source = EMOJI_REBUS_ITEMS.slice(0, 12);
+      const customQuestions: FamilyCustomQuestion[] = source.map((item, idx) => ({
+        id: `emo_${idx}_${Date.now().toString(36)}`,
+        question: `Tebak Emoji: ${item.emojis} (${item.hint})`,
+        options: [item.options[0], item.options[1], item.options[2], item.options[3]],
+        answerIndex: item.correctIndex as 0 | 1 | 2 | 3,
+        category: 'meme',
+        explanation: item.explanation,
+      }));
+      const res = await createFamilyRoom({
+        title: 'Tebak Emoji Multiplayer',
+        hostName,
+        category: 'meme',
+        difficulty: 'mudah',
+        answerMode: 'mcq',
+        durationSec: 20,
+        questionCount: customQuestions.length,
+        showOptionsOnTv: true,
+        questionPool: [],
+        gameVariant: 'classic',
+        customQuestions,
+        customOnly: true,
+      });
+      onOpenMultiplayerRoom(res.code);
+    } catch {
+      // ignore
+    } finally {
+      setCreatingMp(false);
+    }
+  };
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [correct, setCorrect] = useState(0);
@@ -100,9 +145,22 @@ export const MediaQuizPage: React.FC<MediaQuizPageProps> = ({ onBack, onAwardCoi
             </p>
           </div>
         </div>
-        <span className="rounded-xl bg-[#111827] text-[#FACC15] px-4 py-2 text-xs font-extrabold tabular-nums">
-          Skor: {score}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenMultiplayerRoom && (
+            <button
+              type="button"
+              disabled={creatingMp}
+              onClick={handleStartMultiplayer}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] text-white px-3.5 py-2 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              {creatingMp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Users className="w-3.5 h-3.5" />}
+              Main Multiplayer
+            </button>
+          )}
+          <span className="rounded-xl bg-[#111827] text-[#FACC15] px-4 py-2 text-xs font-extrabold tabular-nums">
+            Skor: {score}
+          </span>
+        </div>
       </div>
 
       {/* Mode Switcher */}

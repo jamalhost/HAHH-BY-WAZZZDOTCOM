@@ -194,6 +194,7 @@ export const FAMILY_GAME_VARIANTS: Array<{
   { id: 'pass_bomb', label: 'Jawab Estafet (Bom)', emoji: '💣', desc: 'Jawab benar lempar bom sebelum meledak!' },
   { id: 'coop_ai', label: 'Keluarga vs AI', emoji: '🤖', desc: 'Kompak kumpulkan skor kalahkan Bot HAH?!' },
   { id: 'poll', label: 'Voting Paling...', emoji: '📊', desc: 'Pilih siapa yang paling seru di keluarga!' },
+  { id: 'youtube_quiz', label: 'YouTube Quiz (Bel)', emoji: '📺', desc: 'Putar video kuis YouTube, tekan bel otomatis pause & atur poin +/-' },
 ];
 
 export const FAMILY_PRESETS: Array<{
@@ -301,6 +302,7 @@ export function pickVariantRoundMode(
   if (variant === 'clue_reveal') return 'clue';
   if (variant === 'pass_bomb') return 'bomb';
   if (variant === 'poll') return 'poll';
+  if (variant === 'youtube_quiz') return 'youtube_buzzer';
   return pickRoundAnswerMode(answerMode, roundIndex);
 }
 

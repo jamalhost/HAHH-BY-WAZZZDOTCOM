@@ -87,13 +87,16 @@ import {
   getOrCreateFamilyDeviceId,
   joinFamilyRoom,
   judgeBuzzerWinner,
+  judgeYouTubeBuzzerWinner,
   passFamilyBomb,
   pressFamilyBuzzer,
   rematchFamilyRoom,
   resolveFamilyQuestion,
+  resumeYouTubeBuzzerRound,
   revealCurrentFamilyRound,
   scoreAndRevealMcqOrTyping,
   sendFamilyReaction,
+  setFamilyYouTubePlaying,
   setPlayerWager,
   spinFamilyWheel,
   startFamilyGame,
@@ -107,8 +110,14 @@ import {
   subscribeFamilyVotes,
   toggleFamilyPause,
   toggleWagerPhase,
+  updateFamilyYouTubeSettings,
+  updateFamilyYouTubeVideo,
   useFamilyPowerUp,
 } from '../lib/familyService';
+import {
+  extractYouTubeVideoId,
+  formatPointDelta,
+} from '../game/youtubeHelper';
 import {
   FamilyAiDifficulty,
   FamilyCustomQuestion,
@@ -133,6 +142,7 @@ import { FamilyConfetti } from '../components/family/FamilyConfetti';
 import { FamilyCustomDeckEditor } from '../components/family/FamilyCustomDeckEditor';
 import { FamilySoundboard } from '../components/family/FamilySoundboard';
 import { FamilyHostRemote } from '../components/family/FamilyHostRemote';
+import { FamilyYouTubePlayer } from '../components/family/FamilyYouTubePlayer';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { FlagIcon } from '../components/FlagIcon';
@@ -227,6 +237,17 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
   const [aiDifficulty, setAiDifficulty] = useState<FamilyAiDifficulty>('sedang');
   const [customQuestions, setCustomQuestions] = useState<FamilyCustomQuestion[]>(() => loadCustomDecks());
   const [customOnly, setCustomOnly] = useState<boolean>(false);
+  // YouTube Quiz (Bel + Lisan) config & live draft states
+  const [youtubeUrl, setYoutubeUrl] = useState<string>('');
+  const [youtubePtsCorrect, setYoutubePtsCorrect] = useState<number>(100);
+  const [youtubePtsWrong, setYoutubePtsWrong] = useState<number>(-50);
+  const [youtubeAllowPlayerQueue, setYoutubeAllowPlayerQueue] = useState<boolean>(true);
+  const [ytLinkDraft, setYtLinkDraft] = useState<string>('');
+  const [ytPtsCorrectDraft, setYtPtsCorrectDraft] = useState<number>(100);
+  const [ytPtsWrongDraft, setYtPtsWrongDraft] = useState<number>(-50);
+  const [ytAllowQueueDraft, setYtAllowQueueDraft] = useState<boolean>(true);
+  const [ytBusy, setYtBusy] = useState<boolean>(false);
+  const [ytNotice, setYtNotice] = useState<string | null>(null);
   const [historyList, setHistoryList] = useState<FamilyRoomHistoryEntry[]>(() => loadFamilyHistory());
   const [showHistory, setShowHistory] = useState<boolean>(false);
 
@@ -368,6 +389,20 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
     setWagerSaved(false);
     bombExplodedRoundRef.current = -1;
   }, [room?.currentIndex, room?.phase === 'waiting']);
+
+  // Keep YouTube live point settings synced with room document
+  useEffect(() => {
+    if (!room || room.gameVariant !== 'youtube_quiz') return;
+    setYtPtsCorrectDraft(room.youtubePointsCorrect ?? 100);
+    setYtPtsWrongDraft(room.youtubePointsWrong ?? -50);
+    setYtAllowQueueDraft(room.youtubeAllowPlayerQueue ?? true);
+  }, [
+    room?.code,
+    room?.gameVariant,
+    room?.youtubePointsCorrect,
+    room?.youtubePointsWrong,
+    room?.youtubeAllowPlayerQueue,
+  ]);
 
   // Celebrate game end
   useEffect(() => {
@@ -549,6 +584,14 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
         aiDifficulty,
         customQuestions: customQuestions.length > 0 ? customQuestions : undefined,
         customOnly: customOnly && customQuestions.length >= 3,
+        ...(gameVariant === 'youtube_quiz'
+          ? {
+              youtubeUrl: youtubeUrl.trim(),
+              youtubePointsCorrect: youtubePtsCorrect,
+              youtubePointsWrong: youtubePtsWrong,
+              youtubeAllowPlayerQueue,
+            }
+          : {}),
       });
       setRoomCode(code);
       setJoinCode(code);
@@ -1139,6 +1182,70 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
               ))}
             </div>
           )}
+          {gameVariant === 'youtube_quiz' && (
+            <div className="mt-2 rounded-2xl border-2 border-red-400/70 bg-red-50/70 dark:bg-red-950/30 p-4 space-y-3">
+              <p className="text-xs font-extrabold text-red-700 dark:text-red-300">
+                📺 Pengaturan YouTube Quiz (Bel &amp; Jawab Lisan)
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Tempel link video YouTube quiz (opsional, bisa diganti kapan saja di layar TV). Saat pemain menekan BEL, video otomatis pause!
+              </p>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Link Video YouTube Awal
+                </label>
+                <input
+                  type="text"
+                  value={youtubeUrl}
+                  onChange={(e) => setYoutubeUrl(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                />
+                {youtubeUrl.trim() && (
+                  <p className={`text-[11px] font-bold ${extractYouTubeVideoId(youtubeUrl) ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    {extractYouTubeVideoId(youtubeUrl)
+                      ? `✅ Video valid (ID: ${extractYouTubeVideoId(youtubeUrl)})`
+                      : '⚠️ Link YouTube belum valid.'}
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 text-[11px] font-bold">
+                  <span>Poin BETUL (bisa + atau −)</span>
+                  <input
+                    type="number"
+                    min={-500}
+                    max={1000}
+                    step={5}
+                    value={youtubePtsCorrect}
+                    onChange={(e) => setYoutubePtsCorrect(Number(e.target.value))}
+                    className="w-full rounded-xl border border-emerald-400 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-extrabold text-emerald-700 dark:text-emerald-300"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] font-bold">
+                  <span>Poin SALAH (contoh: −50 atau 0)</span>
+                  <input
+                    type="number"
+                    min={-500}
+                    max={1000}
+                    step={5}
+                    value={youtubePtsWrong}
+                    onChange={(e) => setYoutubePtsWrong(Number(e.target.value))}
+                    className="w-full rounded-xl border border-rose-400 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-extrabold text-rose-700 dark:text-rose-300"
+                  />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={youtubeAllowPlayerQueue}
+                  onChange={(e) => setYoutubeAllowPlayerQueue(e.target.checked)}
+                  className="w-4 h-4 accent-red-500"
+                />
+                Izinkan pemain ikut mengirim / mengganti link video YouTube dari HP
+              </label>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -1333,21 +1440,23 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
       gameVariant: room.gameVariant,
     });
     const roundBadge =
-      room.currentRoundMode === 'buzzer'
-        ? '🔔 Tombol Bel (Lisan + Voting)'
-        : room.currentRoundMode === 'typing'
-          ? '⌨️ Jawab Ngetik'
-          : room.currentRoundMode === 'estimate'
-            ? '🎯 Tebak Dekat (Angka)'
-            : room.currentRoundMode === 'truefalse'
-              ? '✅ Benar / Salah Kilat'
-              : room.currentRoundMode === 'clue'
-                ? `🕵️ Petunjuk Tahap ${room.clueStage || 1}/3`
-                : room.currentRoundMode === 'bomb'
-                  ? '💣 Jawab Estafet (Bom)'
-                  : room.currentRoundMode === 'poll'
-                    ? '📊 Voting Paling...'
-                    : '🅰️ Pilihan Ganda';
+      room.currentRoundMode === 'youtube_buzzer' || room.gameVariant === 'youtube_quiz'
+        ? '📺 YouTube Quiz (Bel + Lisan)'
+        : room.currentRoundMode === 'buzzer'
+          ? '🔔 Tombol Bel (Lisan + Voting)'
+          : room.currentRoundMode === 'typing'
+            ? '⌨️ Jawab Ngetik'
+            : room.currentRoundMode === 'estimate'
+              ? '🎯 Tebak Dekat (Angka)'
+              : room.currentRoundMode === 'truefalse'
+                ? '✅ Benar / Salah Kilat'
+                : room.currentRoundMode === 'clue'
+                  ? `🕵️ Petunjuk Tahap ${room.clueStage || 1}/3`
+                  : room.currentRoundMode === 'bomb'
+                    ? '💣 Jawab Estafet (Bom)'
+                    : room.currentRoundMode === 'poll'
+                      ? '📊 Voting Paling...'
+                      : '🅰️ Pilihan Ganda';
     const winnerPlayer = players.find((p) => p.id === room.buzzerWinnerId);
     const totalFamilyScore = players.reduce((acc, p) => acc + p.score, 0);
     const isFinalRound = room.currentIndex === room.questionCount - 1;
@@ -1496,10 +1605,13 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                 <button
                   type="button"
                   onClick={() => startFamilyGame(room, allQuestions, players)}
-                  disabled={sortedPlayers.length === 0}
+                  disabled={room.gameVariant !== 'youtube_quiz' && sortedPlayers.length === 0}
                   className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FACC15] text-[#111827] font-display font-extrabold text-base px-6 py-4 cursor-pointer disabled:opacity-40"
                 >
-                  <Play className="w-5 h-5 fill-current" /> Mulai Permainan Keluarga!
+                  <Play className="w-5 h-5 fill-current" />{' '}
+                  {room.gameVariant === 'youtube_quiz'
+                    ? 'Buka Layar YouTube Quiz!'
+                    : 'Mulai Permainan Keluarga!'}
                 </button>
                 {userUid && (
                   <button
@@ -1511,6 +1623,42 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                   </button>
                 )}
               </div>
+              {room.gameVariant === 'youtube_quiz' && (
+                <div className="rounded-2xl border border-red-400/40 bg-red-950/30 p-4 space-y-2">
+                  <p className="text-xs font-extrabold text-red-200">
+                    📺 Atau langsung tempel link YouTube Quiz untuk langsung mulai:
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={ytLinkDraft}
+                      onChange={(e) => setYtLinkDraft(e.target.value)}
+                      placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
+                      className="flex-1 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={ytBusy || !ytLinkDraft.trim()}
+                      onClick={async () => {
+                        setYtBusy(true);
+                        setYtNotice(null);
+                        try {
+                          await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
+                          setYtLinkDraft('');
+                        } catch (err) {
+                          setYtNotice(err instanceof Error ? err.message : 'Link tidak valid.');
+                        } finally {
+                          setYtBusy(false);
+                        }
+                      }}
+                      className="rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
+                    >
+                      Putar Video
+                    </button>
+                  </div>
+                  {ytNotice && <p className="text-xs font-bold text-amber-300">{ytNotice}</p>}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1601,6 +1749,216 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                 </div>
               )}
 
+              {room.gameVariant === 'youtube_quiz' ? (
+                <div className="space-y-4">
+                  <FamilyYouTubePlayer
+                    videoId={room.youtubeVideoId || ''}
+                    playing={Boolean(room.youtubePlaying)}
+                    buzzedByName={room.phase === 'buzzed' ? room.buzzerWinnerName : undefined}
+                    onManualPlayPause={
+                      isHostAuthorized
+                        ? (playNow) => setFamilyYouTubePlaying(room.code, playNow)
+                        : undefined
+                    }
+                  />
+
+                  {/* Buzzer Winner Banner + Signed Betul / Salah Controls */}
+                  {(room.phase === 'buzzed' || room.phase === 'voting') && room.buzzerWinnerId && (
+                    <div className="rounded-3xl bg-[#FACC15] text-[#111827] p-5 text-center space-y-3 border-4 border-white">
+                      <p className="text-xs font-extrabold uppercase tracking-widest flex items-center justify-center gap-1.5">
+                        <BellRing className="w-4 h-4 animate-bounce" /> VIDEO DI-PAUSE OTOMATIS · GILIRAN JAWAB LISAN
+                      </p>
+                      <div className="flex items-center justify-center gap-3 flex-wrap">
+                        <AvatarBadge
+                          avatarId={winnerPlayer?.avatarId || room.buzzerWinnerAvatar || 'petir'}
+                          photoUrl={(winnerPlayer?.uid ? playerAvatarMap[winnerPlayer.uid] : null) || winnerPlayer?.photoUrl || null}
+                          size="md"
+                        />
+                        <p className="font-display font-extrabold text-3xl sm:text-4xl">
+                          {room.buzzerWinnerName}
+                        </p>
+                        {winnerPlayer?.uid && <PlayerTitleBadge uid={winnerPlayer.uid} />}
+                      </div>
+                      {isHostAuthorized && (
+                        <div className="flex flex-wrap justify-center gap-3 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              judgeYouTubeBuzzerWinner({
+                                room,
+                                player: winnerPlayer,
+                                isCorrect: true,
+                              })
+                            }
+                            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold px-6 py-3 text-sm sm:text-base cursor-pointer"
+                          >
+                            <ThumbsUp className="w-5 h-5" /> BETUL ({formatPointDelta(room.youtubePointsCorrect ?? 100)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              judgeYouTubeBuzzerWinner({
+                                room,
+                                player: winnerPlayer,
+                                isCorrect: false,
+                              })
+                            }
+                            className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-display font-extrabold px-6 py-3 text-sm sm:text-base cursor-pointer"
+                          >
+                            <ThumbsDown className="w-5 h-5" /> SALAH ({formatPointDelta(room.youtubePointsWrong ?? -50)})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* After Judging: Prominent Lanjut Video Button */}
+                  {room.phase === 'reveal' && (
+                    <div className="rounded-3xl bg-emerald-500/20 border-2 border-emerald-400 p-5 text-center space-y-3">
+                      <p className="font-display font-extrabold text-xl sm:text-2xl text-white">
+                        {room.revealSummary || 'Penilaian selesai!'}
+                      </p>
+                      {isHostAuthorized && (
+                        <button
+                          type="button"
+                          onClick={() => resumeYouTubeBuzzerRound(room.code)}
+                          className="inline-flex items-center gap-2 rounded-2xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] font-display font-extrabold px-7 py-3.5 text-base cursor-pointer shadow-lg"
+                        >
+                          <Play className="w-5 h-5 fill-current" /> Lanjut Video
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Live Link Switcher & Signed Point Settings */}
+                  {isHostAuthorized && (
+                    <div className="rounded-2xl bg-white/5 border border-white/15 p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={ytLinkDraft}
+                          onChange={(e) => setYtLinkDraft(e.target.value)}
+                          placeholder="Ganti link YouTube quiz (youtube.com/watch?v=... atau youtu.be/...)"
+                          className="flex-1 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={ytBusy || !ytLinkDraft.trim()}
+                          onClick={async () => {
+                            setYtBusy(true);
+                            setYtNotice(null);
+                            try {
+                              await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
+                              setYtLinkDraft('');
+                              setYtNotice('Video YouTube diperbarui!');
+                            } catch (err) {
+                              setYtNotice(err instanceof Error ? err.message : 'Link YouTube tidak valid.');
+                            } finally {
+                              setYtBusy(false);
+                            }
+                          }}
+                          className="rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
+                        >
+                          Putar Video
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                        <label className="space-y-1 text-[11px] font-bold text-slate-300">
+                          <span>Poin Betul (+/-)</span>
+                          <input
+                            type="number"
+                            min={-500}
+                            max={1000}
+                            step={5}
+                            value={ytPtsCorrectDraft}
+                            onChange={(e) => setYtPtsCorrectDraft(Number(e.target.value))}
+                            className="w-full rounded-xl border border-emerald-400/50 bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-emerald-300"
+                          />
+                        </label>
+                        <label className="space-y-1 text-[11px] font-bold text-slate-300">
+                          <span>Poin Salah (-/+)</span>
+                          <input
+                            type="number"
+                            min={-500}
+                            max={1000}
+                            step={5}
+                            value={ytPtsWrongDraft}
+                            onChange={(e) => setYtPtsWrongDraft(Number(e.target.value))}
+                            className="w-full rounded-xl border border-rose-400/50 bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-rose-300"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={ytBusy}
+                          onClick={async () => {
+                            setYtBusy(true);
+                            setYtNotice(null);
+                            try {
+                              await updateFamilyYouTubeSettings(room.code, {
+                                pointsCorrect: ytPtsCorrectDraft,
+                                pointsWrong: ytPtsWrongDraft,
+                                allowPlayerQueue: ytAllowQueueDraft,
+                              });
+                              setYtNotice('Pengaturan poin tersimpan!');
+                            } finally {
+                              setYtBusy(false);
+                            }
+                          }}
+                          className="rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white font-display font-extrabold text-xs px-3 py-2 cursor-pointer"
+                        >
+                          Simpan Poin
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <label className="inline-flex items-center gap-2 font-semibold text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ytAllowQueueDraft}
+                            onChange={(e) => {
+                              const nextVal = e.target.checked;
+                              setYtAllowQueueDraft(nextVal);
+                              updateFamilyYouTubeSettings(room.code, {
+                                pointsCorrect: ytPtsCorrectDraft,
+                                pointsWrong: ytPtsWrongDraft,
+                                allowPlayerQueue: nextVal,
+                              }).catch(() => {});
+                            }}
+                            className="w-3.5 h-3.5 accent-red-500"
+                          />
+                          Izinkan pemain ikut ganti link YouTube
+                        </label>
+                        {ytNotice && <span className="font-bold text-amber-300">{ytNotice}</span>}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => resumeYouTubeBuzzerRound(room.code)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5" /> Reset Bel &amp; Lanjut Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => finishFamilyRoom(room.code, room)}
+                      className="ml-auto rounded-xl bg-rose-500/20 text-rose-200 border border-rose-400/40 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                    >
+                      Akhiri
+                    </button>
+                  </div>
+                  <FamilySoundboard
+                    onTrigger={(kind: FamilySoundEffect) => {
+                      playFamilySound(kind, soundEnabled);
+                      emitFamilySound(room.code, kind);
+                    }}
+                  />
+                </div>
+              ) : (
+                <>
               <div className="text-center space-y-4 py-2">
                 {currentQuestion?.flagIso && (
                   <div className="flex justify-center">
@@ -1947,6 +2305,8 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                   }}
                 />
               </div>
+                </>
+              )}
             </div>
 
             <div className="lg:col-span-4 rounded-3xl bg-white/5 border border-white/15 p-5 space-y-3">
@@ -2032,14 +2392,28 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                             <span className="inline-flex gap-1">
                               <button
                                 type="button"
-                                onClick={() => adjustFamilyPlayerScore({ roomCode: room.code, player: p, delta: 50 })}
+                                onClick={() =>
+                                  adjustFamilyPlayerScore({
+                                    roomCode: room.code,
+                                    player: p,
+                                    delta: 50,
+                                    allowNegative: room.gameVariant === 'youtube_quiz',
+                                  })
+                                }
                                 className="rounded bg-emerald-600/80 hover:bg-emerald-600 px-1.5 text-white font-extrabold cursor-pointer"
                               >
                                 +50
                               </button>
                               <button
                                 type="button"
-                                onClick={() => adjustFamilyPlayerScore({ roomCode: room.code, player: p, delta: -50 })}
+                                onClick={() =>
+                                  adjustFamilyPlayerScore({
+                                    roomCode: room.code,
+                                    player: p,
+                                    delta: -50,
+                                    allowNegative: room.gameVariant === 'youtube_quiz',
+                                  })
+                                }
                                 className="rounded bg-rose-600/80 hover:bg-rose-600 px-1.5 text-white font-extrabold cursor-pointer"
                               >
                                 -50
@@ -2285,24 +2659,38 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                 </div>
               )}
 
-              {/* BUZZER MODE ON PHONE */}
-              {room.currentRoundMode === 'buzzer' && room.phase === 'question' && (
-                <button
-                  type="button"
-                  disabled={isBlocked}
-                  onClick={handleBuzz}
-                  className={`w-full aspect-square max-h-72 mx-auto rounded-full border-4 border-[#111827] flex flex-col items-center justify-center gap-2 font-display font-extrabold text-3xl shadow-xl transition active:scale-95 cursor-pointer ${
-                    isBlocked
-                      ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
-                      : room.stealActive
-                        ? 'bg-[#A855F7] hover:bg-purple-600 text-white'
-                        : 'bg-[#FF5C8A] hover:bg-rose-500 text-white'
-                  }`}
-                >
-                  <BellRing className="w-16 h-16" />
-                  {isBlocked ? 'SALAH TADI' : room.stealActive ? 'REBUT +40!' : 'TEKAN BEL!'}
-                </button>
-              )}
+              {/* BUZZER MODE (including YouTube Quiz) ON PHONE */}
+              {(room.currentRoundMode === 'buzzer' ||
+                room.currentRoundMode === 'youtube_buzzer' ||
+                room.gameVariant === 'youtube_quiz') &&
+                room.phase === 'question' && (
+                  <div className="space-y-3">
+                    {room.gameVariant === 'youtube_quiz' && (
+                      <div className="rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 px-4 py-2.5 text-center text-xs font-bold text-red-700 dark:text-red-200">
+                        📺 Tonton video di TV! Tekan BEL untuk <strong>auto-pause</strong> &amp; jawab lisan.
+                        <span className="block text-[11px] mt-0.5 text-slate-600 dark:text-slate-300">
+                          Betul: <strong className="text-emerald-600">{formatPointDelta(room.youtubePointsCorrect ?? 100)}</strong> · Salah:{' '}
+                          <strong className="text-rose-600">{formatPointDelta(room.youtubePointsWrong ?? -50)}</strong>
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBlocked}
+                      onClick={handleBuzz}
+                      className={`w-full aspect-square max-h-72 mx-auto rounded-full border-4 border-[#111827] flex flex-col items-center justify-center gap-2 font-display font-extrabold text-3xl shadow-xl transition active:scale-95 cursor-pointer ${
+                        isBlocked
+                          ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                          : room.stealActive
+                            ? 'bg-[#A855F7] hover:bg-purple-600 text-white'
+                            : 'bg-[#FF5C8A] hover:bg-rose-500 text-white'
+                      }`}
+                    >
+                      <BellRing className="w-16 h-16" />
+                      {isBlocked ? 'SALAH TADI' : room.stealActive ? 'REBUT +40!' : 'TEKAN BEL!'}
+                    </button>
+                  </div>
+                )}
 
               {(room.phase === 'buzzed' || room.phase === 'voting') && room.buzzerWinnerId && (
                 <div className="space-y-4 text-center">
@@ -2664,9 +3052,18 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
               )}
 
               {/* REVEAL ON PHONE */}
-              {room.phase === 'reveal' && currentQuestion && (
+              {room.phase === 'reveal' && (room.gameVariant === 'youtube_quiz' || currentQuestion) && (
                 <div className="rounded-2xl bg-slate-100 dark:bg-slate-800 p-4 text-center space-y-1.5">
-                  {room.currentRoundMode === 'poll' ? (
+                  {room.gameVariant === 'youtube_quiz' ? (
+                    <>
+                      <p className="text-[#2563EB] dark:text-yellow-300 font-display font-extrabold text-lg">
+                        {room.revealSummary || 'Penilaian selesai!'}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Menunggu host menekan tombol <strong>Lanjut Video</strong> di TV…
+                      </p>
+                    </>
+                  ) : room.currentRoundMode === 'poll' ? (
                     <>
                       <p className="text-purple-600 dark:text-purple-300 font-display font-extrabold text-lg">
                         📊 Hasil Voting Selesai!
@@ -2687,11 +3084,52 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
                         </p>
                       )}
                       <p className="font-display font-extrabold text-base">
-                        {currentQuestion.options[currentQuestion.correctIndex]}
+                        {currentQuestion?.options[currentQuestion.correctIndex]}
                       </p>
                     </>
                   )}
-                  <p className="text-xs text-slate-500">Lihat TV untuk soal berikutnya…</p>
+                  {room.gameVariant !== 'youtube_quiz' && (
+                    <p className="text-xs text-slate-500">Lihat TV untuk soal berikutnya…</p>
+                  )}
+                </div>
+              )}
+
+              {/* Optional Player YouTube Link Submission */}
+              {room.gameVariant === 'youtube_quiz' && room.youtubeAllowPlayerQueue !== false && (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3.5 space-y-2">
+                  <p className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                    📺 Kirim / Ganti Link Video YouTube Quiz
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={ytLinkDraft}
+                      onChange={(e) => setYtLinkDraft(e.target.value)}
+                      placeholder="https://youtu.be/... atau youtube.com/watch?v=..."
+                      className="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                    />
+                    <button
+                      type="button"
+                      disabled={ytBusy || !ytLinkDraft.trim()}
+                      onClick={async () => {
+                        setYtBusy(true);
+                        setYtNotice(null);
+                        try {
+                          await updateFamilyYouTubeVideo(room.code, ytLinkDraft, true);
+                          setYtLinkDraft('');
+                          setYtNotice('Video dikirim ke TV!');
+                        } catch (err) {
+                          setYtNotice(err instanceof Error ? err.message : 'Link tidak valid.');
+                        } finally {
+                          setYtBusy(false);
+                        }
+                      }}
+                      className="shrink-0 rounded-xl bg-red-600 hover:bg-red-500 text-white font-display font-extrabold text-xs px-3.5 py-2 cursor-pointer disabled:opacity-50"
+                    >
+                      Kirim
+                    </button>
+                  </div>
+                  {ytNotice && <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">{ytNotice}</p>}
                 </div>
               )}
             </>

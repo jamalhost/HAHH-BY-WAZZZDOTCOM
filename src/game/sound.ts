@@ -1,3 +1,5 @@
+import { loadCustomMusicRecord } from './customMusicStore';
+
 let audioCtx: AudioContext | null = null;
 
 function getContext(): AudioContext | null {
@@ -86,32 +88,181 @@ export function playBellSound(enabled: boolean) {
   playTone(3136.0, 0.22, 'sine', 0.04, 0.01);
 }
 
-let musicTimer: number | null = null;
-let musicStep = 0;
-const CHORDS = [
-  [261.63, 329.63, 392.0],
-  [220.0, 261.63, 329.63],
-  [174.61, 220.0, 261.63],
-  [196.0, 246.94, 293.66],
+export type BackgroundMusicTrack = 'chill' | 'arcade' | 'lofi' | 'focus' | 'energic' | 'custom';
+
+export const BACKGROUND_MUSIC_TRACKS: Array<{
+  id: BackgroundMusicTrack;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'chill', label: 'Santai', desc: 'Pad lembut klasik' },
+  { id: 'lofi', label: 'Lo-Fi', desc: 'Nuansa hangat & kalem' },
+  { id: 'arcade', label: 'Arcade', desc: 'Arpeggio retro ceria' },
+  { id: 'focus', label: 'Fokus', desc: 'Ambient ringan belajar' },
+  { id: 'energic', label: 'Energik', desc: 'Beat cepat turnamen' },
+  { id: 'custom', label: 'Audio Sendiri', desc: 'File musik upload lokal' },
 ];
 
-export function setBackgroundMusic(enabled: boolean) {
+let musicTimer: number | null = null;
+let musicStep = 0;
+let activeTrack: BackgroundMusicTrack | null = null;
+let activeVolume = 0.65;
+let customAudioEl: HTMLAudioElement | null = null;
+let customObjectUrl: string | null = null;
+
+const TRACK_CHORDS: Record<Exclude<BackgroundMusicTrack, 'custom'>, number[][]> = {
+  chill: [
+    [261.63, 329.63, 392.0],
+    [220.0, 261.63, 329.63],
+    [174.61, 220.0, 261.63],
+    [196.0, 246.94, 293.66],
+  ],
+  lofi: [
+    [220.0, 261.63, 329.63, 392.0],
+    [196.0, 246.94, 293.66, 349.23],
+    [174.61, 220.0, 261.63, 329.63],
+    [164.81, 196.0, 246.94, 293.66],
+  ],
+  arcade: [
+    [261.63, 329.63, 392.0, 523.25],
+    [293.66, 349.23, 440.0, 587.33],
+    [329.63, 392.0, 493.88, 659.25],
+    [246.94, 293.66, 392.0, 493.88],
+  ],
+  focus: [
+    [196.0, 293.66, 392.0],
+    [174.61, 261.63, 349.23],
+    [220.0, 329.63, 440.0],
+    [196.0, 293.66, 392.0],
+  ],
+  energic: [
+    [261.63, 329.63, 392.0, 523.25],
+    [261.63, 349.23, 440.0, 523.25],
+    [293.66, 392.0, 493.88, 587.33],
+    [329.63, 392.0, 523.25, 659.25],
+  ],
+};
+
+function stopAllBackgroundMusic() {
+  if (musicTimer !== null) {
+    window.clearInterval(musicTimer);
+    musicTimer = null;
+  }
+  if (customAudioEl) {
+    try {
+      customAudioEl.pause();
+    } catch {
+      // ignore
+    }
+  }
+  activeTrack = null;
+}
+
+export function invalidateCustomMusicUrl() {
+  if (customObjectUrl) {
+    URL.revokeObjectURL(customObjectUrl);
+    customObjectUrl = null;
+  }
+  if (customAudioEl) {
+    try {
+      customAudioEl.pause();
+      customAudioEl.src = '';
+    } catch {
+      // ignore
+    }
+    customAudioEl = null;
+  }
+}
+
+export function setBackgroundMusic(
+  enabled: boolean,
+  track: BackgroundMusicTrack = 'chill',
+  volumePct = 65
+) {
   if (typeof window === 'undefined') return;
+  const volNorm = Math.max(0, Math.min(1, volumePct / 100));
+  activeVolume = volNorm;
+
   if (!enabled) {
-    if (musicTimer !== null) {
-      window.clearInterval(musicTimer);
-      musicTimer = null;
+    stopAllBackgroundMusic();
+    return;
+  }
+
+  // Live volume update for active custom track
+  if (activeTrack === track && track === 'custom' && customAudioEl) {
+    customAudioEl.volume = volNorm;
+    if (customAudioEl.paused) {
+      customAudioEl.play().catch(() => {});
     }
     return;
   }
-  if (musicTimer !== null) return;
-  const playChord = () => {
-    const chord = CHORDS[musicStep % CHORDS.length];
+  if (activeTrack === track && track !== 'custom' && musicTimer !== null) {
+    return;
+  }
+
+  stopAllBackgroundMusic();
+  activeTrack = track;
+
+  if (track === 'custom') {
+    void loadCustomMusicRecord().then((rec) => {
+      if (activeTrack !== 'custom') return;
+      if (!rec) {
+        // Fallback gracefully to chill synth if custom track was removed
+        setBackgroundMusic(true, 'chill', volumePct);
+        return;
+      }
+      if (!customObjectUrl) {
+        customObjectUrl = URL.createObjectURL(rec.blob);
+      }
+      if (!customAudioEl) {
+        customAudioEl = new Audio(customObjectUrl);
+        customAudioEl.loop = true;
+      } else if (customAudioEl.src !== customObjectUrl) {
+        customAudioEl.src = customObjectUrl;
+      }
+      customAudioEl.volume = activeVolume;
+      customAudioEl.play().catch(() => {});
+    });
+    return;
+  }
+
+  const chords = TRACK_CHORDS[track] || TRACK_CHORDS.chill;
+  const intervalMs =
+    track === 'energic' ? 680 : track === 'arcade' ? 780 : track === 'lofi' ? 2200 : track === 'focus' ? 3000 : 2400;
+
+  const playStep = () => {
+    const chord = chords[musicStep % chords.length];
+    const stepIdx = musicStep;
     musicStep += 1;
-    chord.forEach((freq) => playTone(freq, 1.9, 'sine', 0.012, 0));
+    const baseGain = 0.014 * Math.max(0.15, activeVolume);
+
+    if (track === 'arcade') {
+      chord.forEach((freq, i) => {
+        playTone(freq, 0.22, 'square', baseGain * 0.55, i * 0.16);
+      });
+    } else if (track === 'energic') {
+      playTone(chord[0] * 0.5, 0.18, 'triangle', baseGain * 1.4, 0, chord[0] * 0.25);
+      chord.slice(1).forEach((freq, i) => {
+        playTone(freq, 0.16, 'triangle', baseGain * 0.85, i * 0.14);
+      });
+    } else if (track === 'lofi') {
+      chord.forEach((freq, i) => {
+        playTone(freq, 1.95, 'triangle', baseGain * 0.72, i * 0.05);
+      });
+      if (stepIdx % 2 === 0) {
+        playTone(110, 0.22, 'sine', baseGain * 1.1, 0, 52);
+      }
+    } else if (track === 'focus') {
+      chord.forEach((freq) => {
+        playTone(freq, 2.7, 'sine', baseGain * 0.65, 0);
+      });
+    } else {
+      chord.forEach((freq) => playTone(freq, 1.9, 'sine', baseGain * 0.88, 0));
+    }
   };
-  playChord();
-  musicTimer = window.setInterval(playChord, 2400);
+
+  playStep();
+  musicTimer = window.setInterval(playStep, intervalMs);
 }
 
 /**

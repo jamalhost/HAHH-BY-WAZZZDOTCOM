@@ -1540,16 +1540,33 @@ service cloud.firestore {
       allow delete: if isValidId(itemId) && isSuperAdmin();
     }
 
-    // 60. Optional Cloud Sync for User Cosmetics Wallet
+    // 60. Cloud Sync for User Cosmetics Wallet & Admin Coin Grants
     match /user_cosmetics/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin())
         && incoming().uid == userId
         && incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 1000000
-        && incoming().ownedIds is list && incoming().ownedIds.size() <= 60
+        && incoming().ownedIds is list && incoming().ownedIds.size() <= 120
         && incoming().equipped is map
         && incoming().updatedAtMs is int;
       allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 61. Admin-Uploaded Cosmetics (Avatar Frames, TV Themes, Profile Themes, Chat Badges)
+    match /custom_cosmetics/{cosmeticId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(cosmeticId) && isAdmin()
+        && incoming().slot in ['frame', 'tv_theme', 'profile_theme', 'chat_badge']
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 48
+        && incoming().description is string && incoming().description.size() <= 140
+        && incoming().price is int && incoming().price >= 0 && incoming().price <= 100000
+        && incoming().previewClass is string && incoming().previewClass.size() <= 220
+        && incoming().accentHex is string && incoming().accentHex.size() <= 16
+        && incoming().badgeText is string && incoming().badgeText.size() <= 16
+        && incoming().imageUrl is string && incoming().imageUrl.size() <= 185000
+        && incoming().createdAtMs is int;
+      allow delete: if isValidId(cosmeticId) && isAdmin();
     }
   }
 }

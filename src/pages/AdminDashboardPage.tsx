@@ -48,7 +48,8 @@ import { AdminPlayroomPanel } from '../playroom/components/AdminPlayroomPanel';
 import { AdminControlCenterPanel } from '../components/AdminControlCenterPanel';
 import { AdminEcosystemPanel } from '../components/AdminEcosystemPanel';
 import { AdminCommunityModerationPanel } from '../components/AdminCommunityModerationPanel';
-import { Gamepad2, Layers, MessageSquare, Mic, Flame, PenLine, Tv } from 'lucide-react';
+import { AdminCosmeticsCoinsPanel } from '../components/AdminCosmeticsCoinsPanel';
+import { Coins, Gamepad2, Layers, MessageSquare, Mic, Flame, PenLine, Tv } from 'lucide-react';
 import { WORLD_CONTINENTS } from '../data/worldCountries';
 import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
 import type { FullWebsiteStats } from '../game/adminStats';
@@ -119,6 +120,7 @@ type AdminTab =
   | 'controls'
   | 'ecosystem'
   | 'community_questions'
+  | 'cosmetics_coins'
   | SocialAdminTab;
 
 const EMPTY_FORM: Question = {
@@ -637,6 +639,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     { id: 'controls', label: 'Kontrol & Moderasi', Icon: Lock },
     { id: 'ecosystem', label: 'Inbox, CMS & Roles', Icon: Layers },
     { id: 'community_questions', label: 'Soal Komunitas', Icon: PenLine },
+    { id: 'cosmetics_coins', label: 'Kosmetik & Koin', Icon: Coins },
     { id: 'playroom', label: 'Playroom', Icon: Tv },
     { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'events', label: 'Admin Abuse', Icon: Flame },
@@ -1640,6 +1643,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         <AdminCommunityModerationPanel
           adminUid={user.uid}
           onApprovedRefresh={onRefreshRemoteData}
+        />
+      )}
+      {tab === 'cosmetics_coins' && (
+        <AdminCosmeticsCoinsPanel
+          adminUid={user.uid}
+          adminName={displayName}
+          topPlayers={stats.topPlayers}
+          onNotice={setNotice}
         />
       )}
 

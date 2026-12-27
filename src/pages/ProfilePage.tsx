@@ -21,7 +21,13 @@ import { ACHIEVEMENTS, AVATAR_OPTIONS, computeLevelFromXp } from '../game/engine
 import { validateBio, validateExternalUrl, validateUsername } from '../game/socialValidation';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { ProfileDeepStats } from '../components/ProfileDeepStats';
-import { getCosmeticById, loadCosmeticWallet } from '../game/upgradeStore';
+import {
+  CosmeticItem,
+  CUSTOM_BADGE_ID,
+  getCosmeticById,
+  loadCosmeticWallet,
+} from '../game/upgradeStore';
+import { subscribeCustomCosmetics } from '../lib/cosmeticsService';
 import {
   createDefaultExtendedProfile,
   deleteMyAccountRecords,
@@ -142,9 +148,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     }
   };
 
-  const wallet = useMemo(() => loadCosmeticWallet(), []);
-  const equippedFrame = getCosmeticById(wallet.equipped.frame);
-  const equippedTheme = getCosmeticById(wallet.equipped.profile_theme);
+  const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
+  React.useEffect(() => {
+    return subscribeCustomCosmetics(setAdminCosmetics);
+  }, []);
+
+  const wallet = useMemo(() => loadCosmeticWallet(), [user?.uid]);
+  const equippedFrame = getCosmeticById(wallet.equipped.frame, adminCosmetics);
+  const equippedTheme = getCosmeticById(wallet.equipped.profile_theme, adminCosmetics);
+  const equippedBadge =
+    wallet.equipped.chat_badge === CUSTOM_BADGE_ID && wallet.customBadge
+      ? null
+      : getCosmeticById(wallet.equipped.chat_badge, adminCosmetics);
 
   return (
     <div className="space-y-6">
@@ -152,8 +167,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <section className={`rounded-3xl border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft ${equippedTheme?.previewClass || 'bg-white dark:bg-slate-900'}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="flex items-center gap-4 shrink-0">
-            <div className={`rounded-2xl p-0.5 shrink-0 ${equippedFrame?.previewClass || ''}`}>
+            <div className={`relative rounded-2xl p-0.5 shrink-0 ${equippedFrame?.previewClass || ''}`}>
               <AvatarBadge avatarId={progress.avatarId} photoUrl={photoUrl} size="xl" online={Boolean(user)} />
+              {equippedFrame?.imageUrl && (
+                <img
+                  src={equippedFrame.imageUrl}
+                  alt={equippedFrame.name}
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none rounded-2xl"
+                />
+              )}
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
@@ -161,6 +183,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </p>
               <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white flex flex-wrap items-center gap-2 whitespace-nowrap">
                 <span>{progress.displayName}</span>
+                {wallet.equipped.chat_badge === CUSTOM_BADGE_ID && wallet.customBadge ? (
+                  <span
+                    className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold tracking-wide"
+                    style={{
+                      backgroundColor: wallet.customBadge.bgHex,
+                      color: wallet.customBadge.textHex,
+                    }}
+                  >
+                    {wallet.customBadge.text}
+                  </span>
+                ) : equippedBadge?.badgeText ? (
+                  <span className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${equippedBadge.previewClass}`}>
+                    {equippedBadge.badgeText}
+                  </span>
+                ) : null}
                 <PlayerTitleBadge uid={user?.uid} />
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap">
@@ -236,14 +273,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               <Coins className="w-4 h-4" />
               Toko ({wallet.coins})
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('squads')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3.5 py-2.5 cursor-pointer"
-            >
-              <Shield className="w-4 h-4" />
-              Squad
             </button>
             {isAdmin && (
               <button

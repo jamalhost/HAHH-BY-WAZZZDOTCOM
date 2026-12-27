@@ -19,6 +19,9 @@ export interface AppSettings {
   textScale?: 'normal' | 'large' | 'tv';
   highContrast?: boolean;
   reducedMotion?: boolean;
+  musicTrack?: 'chill' | 'arcade' | 'lofi' | 'focus' | 'energic' | 'custom';
+  musicVolume?: number;
+  customMusicName?: string;
 }
 
 export interface LocalScoreRow {
@@ -136,6 +139,9 @@ export function loadSettings(): AppSettings {
     textScale: 'normal',
     highContrast: false,
     reducedMotion: false,
+    musicTrack: 'chill',
+    musicVolume: 65,
+    customMusicName: '',
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -169,6 +175,19 @@ export function loadSettings(): AppSettings {
       textScale: parsed.textScale === 'large' || parsed.textScale === 'tv' ? parsed.textScale : 'normal',
       highContrast: Boolean(parsed.highContrast),
       reducedMotion: Boolean(parsed.reducedMotion),
+      musicTrack:
+        parsed.musicTrack === 'arcade' ||
+        parsed.musicTrack === 'lofi' ||
+        parsed.musicTrack === 'focus' ||
+        parsed.musicTrack === 'energic' ||
+        parsed.musicTrack === 'custom'
+          ? parsed.musicTrack
+          : 'chill',
+      musicVolume:
+        typeof parsed.musicVolume === 'number'
+          ? Math.max(0, Math.min(100, Math.round(parsed.musicVolume)))
+          : 65,
+      customMusicName: typeof parsed.customMusicName === 'string' ? parsed.customMusicName.slice(0, 80) : '',
     };
   } catch {
     return defaults;

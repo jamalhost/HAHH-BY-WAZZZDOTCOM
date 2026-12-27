@@ -15,12 +15,21 @@ import {
   Trash2,
   Tv,
   Type,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { PageRoute, PlayerProgress } from '../types';
 import { AppSettings } from '../game/storage';
-import { playCorrectSound } from '../game/sound';
+import {
+  BACKGROUND_MUSIC_TRACKS,
+  invalidateCustomMusicUrl,
+  playCorrectSound,
+} from '../game/sound';
+import {
+  deleteCustomMusicFile,
+  saveCustomMusicFile,
+} from '../game/customMusicStore';
 import {
   getAutoplayIntroPreference,
   setAutoplayIntroPreference,
@@ -56,6 +65,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
   const [autoplayIntro, setAutoplayIntro] = useState(() => getAutoplayIntroPreference());
+  const [musicStatus, setMusicStatus] = useState('');
+
+  const handleUploadCustomMusic = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const saved = await saveCustomMusicFile(file);
+      invalidateCustomMusicUrl();
+      onUpdateSettings({
+        musicEnabled: true,
+        musicTrack: 'custom',
+        customMusicName: saved.name,
+      });
+      setMusicStatus(`Musik "${saved.name}" tersimpan & diputar!`);
+    } catch (err) {
+      setMusicStatus(err instanceof Error ? err.message : 'Gagal menyimpan file audio.');
+    }
+  };
+
+  const handleRemoveCustomMusic = async () => {
+    await deleteCustomMusicFile();
+    invalidateCustomMusicUrl();
+    onUpdateSettings({
+      customMusicName: '',
+      musicTrack: settings.musicTrack === 'custom' ? 'chill' : settings.musicTrack,
+    });
+    setMusicStatus('File musik custom dihapus.');
+  };
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -133,27 +171,99 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
         </div>
 
-        <div className="p-5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Music className="w-5 h-5 text-[#A855F7]" />
-            <div>
-              <p className="font-bold text-sm text-slate-900 dark:text-white">Musik Latar</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Loop nada santai lembut saat bermain (Web Audio).
-              </p>
+        <div className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <Music className="w-5 h-5 text-[#A855F7]" />
+              <div>
+                <p className="font-bold text-sm text-slate-900 dark:text-white">Musik Latar</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Pilih 5 musik bawaan atau upload lagu MP3/WAV/OGG sendiri (tersimpan lokal di browser).
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ musicEnabled: !settings.musicEnabled })}
+              className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+                settings.musicEnabled
+                  ? 'bg-[#A855F7] text-white'
+                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {settings.musicEnabled ? 'Aktif' : 'Mati'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {BACKGROUND_MUSIC_TRACKS.map((t) => {
+              const selected = (settings.musicTrack ?? 'chill') === t.id;
+              const disabledCustom = t.id === 'custom' && !settings.customMusicName;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={disabledCustom}
+                  onClick={() => onUpdateSettings({ musicTrack: t.id, musicEnabled: true })}
+                  className={`text-left rounded-xl border p-2.5 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    selected
+                      ? 'bg-purple-50 dark:bg-purple-950/50 border-[#A855F7] text-slate-900 dark:text-white'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <p className="text-xs font-extrabold truncate">{t.label}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {t.id === 'custom' && settings.customMusicName ? settings.customMusicName : t.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2 min-w-[180px] flex-1">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                Volume {settings.musicVolume ?? 65}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={settings.musicVolume ?? 65}
+                onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
+                aria-label="Volume musik latar"
+                className="w-full accent-[#A855F7]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-[#FACC15] text-white dark:text-[#111827] text-xs font-bold px-3.5 py-2 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                Upload Musik
+                <input
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                  onChange={handleUploadCustomMusic}
+                  className="hidden"
+                />
+              </label>
+              {settings.customMusicName && (
+                <button
+                  type="button"
+                  onClick={handleRemoveCustomMusic}
+                  aria-label="Hapus musik custom"
+                  className="rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800 p-2 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onUpdateSettings({ musicEnabled: !settings.musicEnabled })}
-            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
-              settings.musicEnabled
-                ? 'bg-[#A855F7] text-white'
-                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            {settings.musicEnabled ? 'Aktif' : 'Mati'}
-          </button>
+
+          {musicStatus && (
+            <p className="text-xs font-semibold text-[#A855F7] dark:text-purple-300">{musicStatus}</p>
+          )}
         </div>
 
         <div className="p-5 flex items-center justify-between gap-4">
