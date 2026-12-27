@@ -189,6 +189,11 @@ export const FAMILY_GAME_VARIANTS: Array<{
   { id: 'truefalse', label: 'Benar/Salah Kilat', emoji: '✅', desc: '2 tombol raksasa, refleks cepat di TV' },
   { id: 'survival_family', label: 'Nyawa Keluarga', emoji: '❤️', desc: 'Salah = hilang 1 nyawa sampai juara bertahan' },
   { id: 'marathon', label: 'Maraton 2×', emoji: '🔥', desc: '3 soal terakhir otomatis bernilai 2× lipat!' },
+  { id: 'wheel', label: 'Roda Putar', emoji: '🎡', desc: 'Putar roda keberuntungan di TV sebelum ronde!' },
+  { id: 'clue_reveal', label: 'Petunjuk Bertahap', emoji: '🕵️', desc: '3 clue bertahap, makin cepat makin tinggi poin' },
+  { id: 'pass_bomb', label: 'Jawab Estafet (Bom)', emoji: '💣', desc: 'Jawab benar lempar bom sebelum meledak!' },
+  { id: 'coop_ai', label: 'Keluarga vs AI', emoji: '🤖', desc: 'Kompak kumpulkan skor kalahkan Bot HAH?!' },
+  { id: 'poll', label: 'Voting Paling...', emoji: '📊', desc: 'Pilih siapa yang paling seru di keluarga!' },
 ];
 
 export const FAMILY_PRESETS: Array<{
@@ -293,6 +298,9 @@ export function pickVariantRoundMode(
   if (variant === 'estimate') return 'estimate';
   if (variant === 'truefalse') return 'truefalse';
   if (variant === 'steal') return 'buzzer';
+  if (variant === 'clue_reveal') return 'clue';
+  if (variant === 'pass_bomb') return 'bomb';
+  if (variant === 'poll') return 'poll';
   return pickRoundAnswerMode(answerMode, roundIndex);
 }
 
@@ -516,7 +524,41 @@ export function computeFamilyAwards(players: FamilyPlayer[]): FamilyAwardItem[] 
       emoji: '🚀',
     });
   }
-  return awards.slice(0, 4);
+  const byPoll = [...players].sort((a, b) => (b.pollWinCount || 0) - (a.pollWinCount || 0));
+  if (byPoll[0] && (byPoll[0].pollWinCount || 0) > 0) {
+    awards.push({
+      id: 'poll_star',
+      label: 'Bintang Voting',
+      playerName: byPoll[0].displayName,
+      detail: `${byPoll[0].pollWinCount}× juara voting`,
+      emoji: '🌟',
+    });
+  }
+  const byBombSurvivors = players
+    .filter((p) => (p.bombedCount || 0) === 0 && p.correctCount > 0)
+    .sort((a, b) => b.correctCount - a.correctCount);
+  if (players.some((p) => (p.bombedCount || 0) > 0) && byBombSurvivors[0]) {
+    awards.push({
+      id: 'defuser',
+      label: 'Penjinak Bom',
+      playerName: byBombSurvivors[0].displayName,
+      detail: '0× kena ledakan!',
+      emoji: '🧯',
+    });
+  }
+  const byWager = [...players]
+    .filter((p) => (p.pendingWager || 0) > 0)
+    .sort((a, b) => (b.pendingWager || 0) - (a.pendingWager || 0));
+  if (byWager[0]) {
+    awards.push({
+      id: 'wager',
+      label: 'Tukang Taruhan',
+      playerName: byWager[0].displayName,
+      detail: `Taruhan ${byWager[0].pendingWager} poin`,
+      emoji: '🎲',
+    });
+  }
+  return awards.slice(0, 6);
 }
 
 const FAMILY_HISTORY_KEY = 'hah_family_hall_of_fame_v1';

@@ -36,12 +36,26 @@ import {
   subscribeBroadcastViewerCount,
 } from '../lib/broadcastService';
 import {
+  resolveFamilyQuestion,
   subscribeFamilyAnswers,
   subscribeFamilyPlayers,
   subscribeFamilyReactions,
   subscribeFamilyRoom,
   subscribeFamilyVotes,
 } from '../lib/familyService';
+import {
+  buildProgressiveClues,
+  createPollQuestionItem,
+  detectLeaderComeback,
+  tallyPollVotes,
+} from '../game/familyExtras';
+import {
+  playFamilySound,
+  speakFamilyText,
+  stopFamilySpeech,
+} from '../game/familyAudio';
+import { FamilyWheelOfLuck } from '../components/family/FamilyWheelOfLuck';
+import { FamilyConfetti } from '../components/family/FamilyConfetti';
 import { subscribeRoomMessages } from '../lib/chatService';
 import { auth } from '../lib/firebase';
 import { normalizeRoomCode } from '../game/multiplayer';
@@ -95,8 +109,14 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
   const [showQr, setShowQr] = useState(false);
   const [castHint, setCastHint] = useState<string | null>(null);
   const [remainingFamilySec, setRemainingFamilySec] = useState<number>(0);
+  const [bombRemainingSec, setBombRemainingSec] = useState<number>(0);
+  const [tvTtsEnabled, setTvTtsEnabled] = useState<boolean>(false);
+  const [tvComeback, setTvComeback] = useState<string | null>(null);
 
   const lastBuzzIdRef = useRef<string>('');
+  const lastSoundIdRef = useRef<string>('');
+  const lastLeaderIdRef = useRef<string | null>(null);
+  const lastTtsKeyRef = useRef<string>('');
 
   useEffect(() => {
     const norm = normalizeRoomCode(roomId);
@@ -184,6 +204,30 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
     return () => window.clearInterval(timer);
   }, [familyRoom?.phase, familyRoom?.durationSec, familyRoom?.bonusTimeSec, familyRoom?.roundStartedAtMs, familyRoom?.paused, familyRoom?.pausedAtMs]);
 
+  // Remote soundboard / FX playback on Watch TV
+  useEffect(() => {
+    const evt = familyRoom?.soundEvent;
+    if (!evt || !evt.id || evt.id === lastSoundIdRef.current) return;
+    lastSoundIdRef.current = evt.id;
+    if (Date.now() - evt.atMs < 8000) {
+      playFamilySound(evt.kind, soundEnabled);
+    }
+  }, [familyRoom?.soundEvent?.id, familyRoom?.soundEvent?.atMs, soundEnabled]);
+
+  // Bomb countdown ticker on Watch TV
+  useEffect(() => {
+    if (!familyRoom || familyRoom.phase !== 'question' || familyRoom.currentRoundMode !== 'bomb' || !familyRoom.bombDeadlineMs) {
+      setBombRemainingSec(0);
+      return;
+    }
+    const tick = () => {
+      setBombRemainingSec(Math.max(0, Math.ceil((familyRoom.bombDeadlineMs! - Date.now()) / 1000)));
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [familyRoom?.phase, familyRoom?.currentRoundMode, familyRoom?.bombDeadlineMs]);
+
   // Guard room_messages subscription: only subscribe when authenticated to avoid permission-denied on login-free TVs
   useEffect(() => {
     if (!activeCode || !session?.showChat || !auth.currentUser) {
@@ -251,9 +295,56 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
 
   const currentFamilyQuestion = useMemo(() => {
     if (!familyRoom) return null;
+    if (familyRoom.currentRoundMode === 'poll') {
+      return createPollQuestionItem(
+        familyRoom.currentIndex,
+        familyRoom.pollPrompt || 'Siapa yang paling seru di keluarga ini?'
+      ) as unknown as Question;
+    }
     const qId = familyRoom.questionIds[familyRoom.currentIndex];
-    return allQuestions.find((q) => q.id === qId) || null;
+    return resolveFamilyQuestion(familyRoom, qId, allQuestions);
   }, [familyRoom, allQuestions]);
+
+  // Detect leader comeback on Watch TV
+  useEffect(() => {
+    if (!familyRoom || familyRoom.phase === 'waiting' || sortedFamily.length < 2) {
+      if (familyRoom?.phase === 'waiting') lastLeaderIdRef.current = null;
+      return;
+    }
+    const top = sortedFamily[0];
+    if (!lastLeaderIdRef.current && top && top.score > 0) {
+      lastLeaderIdRef.current = top.id;
+      return;
+    }
+    const newcomer = detectLeaderComeback(lastLeaderIdRef.current, sortedFamily);
+    if (newcomer) {
+      lastLeaderIdRef.current = newcomer.id;
+      setTvComeback(`🔥 COMEBACK! ${newcomer.displayName} sekarang memimpin!`);
+      const t = window.setTimeout(() => setTvComeback(null), 4500);
+      return () => window.clearTimeout(t);
+    }
+  }, [sortedFamily, familyRoom?.phase]);
+
+  // Optional TTS reader on Watch TV
+  useEffect(() => {
+    if (!tvTtsEnabled || !familyRoom) return;
+    if (familyRoom.phase === 'question' && currentFamilyQuestion) {
+      const key = `q_${familyRoom.currentIndex}`;
+      if (lastTtsKeyRef.current !== key) {
+        lastTtsKeyRef.current = key;
+        speakFamilyText(currentFamilyQuestion.question, true);
+      }
+    } else if (familyRoom.phase === 'finished' && sortedFamily[0]) {
+      const key = `f_${familyRoom.code}`;
+      if (lastTtsKeyRef.current !== key) {
+        lastTtsKeyRef.current = key;
+        speakFamilyText(`Juara keluarga adalah ${sortedFamily[0].displayName}!`, true);
+      }
+    }
+    return () => {
+      if (!tvTtsEnabled) stopFamilySpeech();
+    };
+  }, [tvTtsEnabled, familyRoom?.phase, familyRoom?.currentIndex, familyRoom?.code, currentFamilyQuestion, sortedFamily]);
 
   // --- CODE ENTRY SCREEN (NO LOGIN REQUIRED) ---
   if (!activeCode || activeCode.length !== 6) {
@@ -354,13 +445,43 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
             ? '🎯 Tebak Dekat (Angka)'
             : familyRoom.currentRoundMode === 'truefalse'
               ? '✅ Benar / Salah Kilat'
-              : '🅰️ Pilihan Ganda';
+              : familyRoom.currentRoundMode === 'clue'
+                ? `🕵️ Petunjuk Tahap ${familyRoom.clueStage || 1}/3`
+                : familyRoom.currentRoundMode === 'bomb'
+                  ? '💣 Jawab Estafet (Bom)'
+                  : familyRoom.currentRoundMode === 'poll'
+                    ? '📊 Voting Paling...'
+                    : '🅰️ Pilihan Ganda';
+    const tvClueView =
+      familyRoom.currentRoundMode === 'clue' && currentFamilyQuestion
+        ? buildProgressiveClues(
+            {
+              question: currentFamilyQuestion.question,
+              options: currentFamilyQuestion.options,
+              answerIndex: currentFamilyQuestion.correctIndex,
+              category: currentFamilyQuestion.category,
+              explanation: currentFamilyQuestion.explanation,
+            },
+            familyRoom.clueStage || 1
+          )
+        : null;
+    const tvPollTally =
+      familyRoom.currentRoundMode === 'poll'
+        ? tallyPollVotes(roundAnswers, familyRoom.currentIndex, familyPlayers)
+        : [];
+    const totalTvFamilyScore = familyPlayers.reduce((acc, p) => acc + p.score, 0);
 
     return (
       <div
         ref={containerRef}
         className="relative min-h-screen bg-[#0B1120] text-white flex flex-col justify-between p-4 sm:p-8 select-none overflow-hidden"
       >
+        <FamilyConfetti active={familyRoom.phase === 'finished'} />
+        {tvComeback && (
+          <div className="mb-3 rounded-2xl bg-gradient-to-r from-[#FF5C8A] via-[#A855F7] to-[#2563EB] px-5 py-3 text-center font-display font-extrabold text-lg text-white shadow-xl animate-pulse">
+            {tvComeback}
+          </div>
+        )}
         {recentRx.length > 0 && (
           <div className="pointer-events-none fixed bottom-6 right-6 z-40 flex flex-col items-end gap-1.5">
             {recentRx.map((rx) => (
@@ -411,6 +532,21 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => {
+                setTvTtsEnabled((v) => {
+                  const next = !v;
+                  if (!next) stopFamilySpeech();
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer ${
+                tvTtsEnabled ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 hover:bg-white/20 text-white'
+              }`}
+            >
+              {tvTtsEnabled ? '🔊 TTS ON' : '🔇 TTS'}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowQr((v) => !v)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer"
             >
@@ -444,6 +580,11 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                 <p className="font-display font-extrabold text-5xl sm:text-7xl tracking-[0.22em]">
                   {familyRoom.code}
                 </p>
+                {familyRoom.remotePin && (
+                  <p className="inline-block mt-2 rounded-xl border border-blue-400/40 bg-blue-500/15 px-4 py-1 text-xs font-bold text-blue-200">
+                    PIN Remote Host HP: <span className="font-mono text-sm font-black text-yellow-300 tracking-widest">{familyRoom.remotePin}</span>
+                  </p>
+                )}
               </div>
               <p className="text-sm sm:text-base text-slate-300 flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#FACC15]" /> {sortedFamily.length} pemain sudah bergabung
@@ -497,7 +638,7 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                 ))}
               </div>
               {awards.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-4xl">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full max-w-4xl">
                   {awards.map((aw) => (
                     <div key={aw.id} className="rounded-2xl bg-white/10 border border-white/15 p-3">
                       <p className="text-2xl">{aw.emoji}</p>
@@ -544,18 +685,96 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   </span>
                 </div>
 
+                {familyRoom.gameVariant === 'coop_ai' && (
+                  <div className="grid grid-cols-2 gap-3 rounded-2xl border border-purple-400/35 bg-purple-950/40 p-3 text-center">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase text-emerald-300">👨‍👩‍👧‍👦 Tim Keluarga</p>
+                      <p className="font-display font-extrabold text-2xl sm:text-3xl text-white">{totalTvFamilyScore}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase text-pink-300">🤖 {familyRoom.aiName || 'Bot HAH?!'}</p>
+                      <p className="font-display font-extrabold text-2xl sm:text-3xl text-white">{familyRoom.aiScore || 0}</p>
+                    </div>
+                  </div>
+                )}
+
+                {familyRoom.wagerOpen && familyRoom.phase === 'question' && (
+                  <div className="rounded-2xl border border-yellow-400/40 bg-yellow-400/10 px-4 py-2 text-center text-sm font-extrabold text-yellow-300">
+                    🎲 TARUHAN FINAL DIBUKA! Pasang poin kamu di HP sekarang!
+                  </div>
+                )}
+
+                {(familyRoom.gameVariant === 'wheel' || familyRoom.wheelState) && familyRoom.wheelState && Date.now() - familyRoom.wheelState.spunAtMs < 15000 && (
+                  <div className="flex justify-center py-2">
+                    <FamilyWheelOfLuck wheelState={familyRoom.wheelState} compact />
+                  </div>
+                )}
+
                 <div className="text-center space-y-4">
                   {currentFamilyQuestion?.flagIso && (
                     <div className="flex justify-center">
                       <FlagIcon iso={currentFamilyQuestion.flagIso} size="xl" />
                     </div>
                   )}
-                  <h2 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl leading-tight">
-                    {currentFamilyQuestion?.question || 'Memuat pertanyaan…'}
-                  </h2>
-                  <div className="flex justify-center">
-                    <QuestionFormulaHint question={currentFamilyQuestion} variant="dark" />
-                  </div>
+                  {tvClueView ? (
+                    <div className="space-y-3 text-left max-w-3xl mx-auto">
+                      <div className="flex items-center justify-between text-xs font-extrabold text-cyan-300">
+                        <span>🕵️ PETUNJUK TAHAP {tvClueView.stage}/3</span>
+                        <span className="rounded-lg bg-cyan-500/20 px-2.5 py-0.5 text-yellow-300">
+                          Hadiah: {tvClueView.points} poin
+                        </span>
+                      </div>
+                      {tvClueView.clues.map((c, idx) => (
+                        <div key={idx} className="rounded-2xl border border-cyan-400/30 bg-cyan-950/40 px-5 py-3.5 text-base sm:text-xl font-bold text-white">
+                          <span className="text-cyan-300 mr-2">Clue #{idx + 1}:</span>{c}
+                        </div>
+                      ))}
+                      {familyRoom.phase !== 'reveal' && (
+                        <p className="text-center font-mono text-2xl sm:text-4xl font-black tracking-[0.2em] text-yellow-300 pt-1">
+                          {tvClueView.maskedAnswer}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <h2 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl leading-tight">
+                      {currentFamilyQuestion?.question || 'Memuat pertanyaan…'}
+                    </h2>
+                  )}
+                  {familyRoom.currentRoundMode !== 'poll' && !tvClueView && (
+                    <div className="flex justify-center">
+                      <QuestionFormulaHint question={currentFamilyQuestion} variant="dark" />
+                    </div>
+                  )}
+                  {familyRoom.currentRoundMode === 'bomb' && familyRoom.phase === 'question' && (
+                    <div className="inline-block rounded-3xl border-2 border-rose-400 bg-rose-950/60 px-8 py-4 space-y-1">
+                      <p className="text-xs font-extrabold uppercase text-rose-300 animate-pulse">💣 BOM DI TANGAN</p>
+                      <p className="font-display font-extrabold text-3xl sm:text-4xl text-white">
+                        {familyRoom.bombHolderName || 'Pemain'}
+                      </p>
+                      <p className="font-mono text-4xl font-black text-yellow-300">{bombRemainingSec}d</p>
+                    </div>
+                  )}
+                  {familyRoom.currentRoundMode === 'poll' && familyRoom.phase === 'reveal' && (
+                    <div className="max-w-2xl mx-auto space-y-3 text-left pt-2">
+                      {tvPollTally.map((row) => (
+                        <div key={row.playerId} className="space-y-1">
+                          <div className="flex items-center justify-between text-sm font-bold">
+                            <span className="flex items-center gap-2 text-white">
+                              <AvatarBadge avatarId={row.avatarId} photoUrl={(row.uid ? avatarMap[row.uid] : null) || row.photoUrl || null} size="sm" />
+                              {row.displayName}
+                            </span>
+                            <span className="text-yellow-300">{row.votes} suara ({row.pct}%)</span>
+                          </div>
+                          <div className="h-4 w-full overflow-hidden rounded-full bg-white/10">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#2563EB] via-[#A855F7] to-[#FF5C8A] transition-all duration-700"
+                              style={{ width: `${Math.max(row.pct, row.votes > 0 ? 8 : 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {familyRoom.currentRoundMode === 'truefalse' && familyRoom.currentQuestionStatement && (
                     <div className="inline-block rounded-2xl bg-[#2563EB]/30 border-2 border-[#FACC15] px-6 py-3 text-xl sm:text-3xl font-display font-extrabold text-[#FACC15]">
                       {familyRoom.currentQuestionStatement}

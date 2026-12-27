@@ -1,7 +1,23 @@
 import { CategoryId, Difficulty } from '../types';
+import type { FamilySoundEffect } from '../game/familyAudio';
+import type {
+  FamilyAiDifficulty,
+  FamilyCustomQuestion,
+  WheelEffectKind,
+} from '../game/familyExtras';
+
+export type { FamilySoundEffect, FamilyAiDifficulty, FamilyCustomQuestion, WheelEffectKind };
 
 export type FamilyAnswerMode = 'buzzer' | 'mcq' | 'typing' | 'mix';
-export type FamilyRoundMode = 'buzzer' | 'mcq' | 'typing' | 'estimate' | 'truefalse';
+export type FamilyRoundMode =
+  | 'buzzer'
+  | 'mcq'
+  | 'typing'
+  | 'estimate'
+  | 'truefalse'
+  | 'clue'
+  | 'bomb'
+  | 'poll';
 export type FamilyGameVariant =
   | 'classic'
   | 'team'
@@ -9,7 +25,12 @@ export type FamilyGameVariant =
   | 'estimate'
   | 'truefalse'
   | 'survival_family'
-  | 'marathon';
+  | 'marathon'
+  | 'wheel'
+  | 'clue_reveal'
+  | 'pass_bomb'
+  | 'coop_ai'
+  | 'poll';
 export type FamilyTeamId = 'merah' | 'biru' | 'hijau' | 'kuning';
 export type FamilyPowerUpId = 'fifty' | 'double' | 'freeze' | 'skip';
 export type FamilyReactionEmoji = '👏' | '🔥' | '😂' | '😱' | '🎉' | '❤️';
@@ -20,6 +41,22 @@ export type FamilyPhase =
   | 'voting'
   | 'reveal'
   | 'finished';
+
+export interface FamilyWheelState {
+  segmentId: string;
+  label: string;
+  description: string;
+  effect: WheelEffectKind;
+  rotationDeg: number;
+  spunAtMs: number;
+  affectedName?: string;
+}
+
+export interface FamilySoundEvent {
+  kind: FamilySoundEffect;
+  id: string;
+  atMs: number;
+}
 
 export interface FamilyAwardItem {
   id: string;
@@ -69,6 +106,24 @@ export interface FamilyRoom {
   currentQuestionNumericAnswer?: number;
   currentQuestionNumericUnit?: string;
   awardSummary?: string;
+  // New additive features (Mode Keluarga TV update)
+  remotePin?: string;
+  wagerFinalEnabled?: boolean;
+  wagerOpen?: boolean;
+  roundDoubleActive?: boolean;
+  wheelState?: FamilyWheelState;
+  clueStage?: number;
+  bombHolderId?: string;
+  bombHolderName?: string;
+  bombDeadlineMs?: number;
+  bombPassCount?: number;
+  aiScore?: number;
+  aiDifficulty?: FamilyAiDifficulty;
+  aiName?: string;
+  customQuestions?: FamilyCustomQuestion[];
+  pollPrompt?: string;
+  soundEvent?: FamilySoundEvent;
+  roundSeed?: number;
 }
 
 export interface FamilyPlayer {
@@ -91,6 +146,9 @@ export interface FamilyPlayer {
   maxStreak?: number;
   uid?: string;
   photoUrl?: string;
+  pendingWager?: number;
+  bombedCount?: number;
+  pollWinCount?: number;
 }
 
 export interface FamilyBuzz {
