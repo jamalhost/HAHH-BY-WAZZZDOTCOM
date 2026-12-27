@@ -1,7 +1,13 @@
 import React from 'react';
 import { Phone, PhoneOff, ShieldAlert } from 'lucide-react';
 import { VoiceCallRequest } from '../types/social';
-import { AvatarBadge } from './AvatarBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from './PlayerCosmeticUI';
 
 interface IncomingCallModalProps {
   call: VoiceCallRequest | null;
@@ -16,7 +22,16 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
   onDecline,
   onBlock,
 }) => {
+  const callerUids = [call?.callerUid];
+  const avatarMap = usePlayerAvatars(callerUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(callerUids);
+
   if (!call) return null;
+
+  const callerAppearance = resolvePlayerAppearance({
+    uid: call.callerUid,
+    appearanceMap,
+  });
 
   return (
     <div
@@ -27,15 +42,24 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
     >
       <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 text-center space-y-4 shadow-2xl">
         <div className="flex justify-center">
-          <AvatarBadge avatarId={call.callerAvatar} size="xl" speaking />
+          <FramedAvatar
+            avatarId={call.callerAvatar}
+            photoUrl={avatarMap[call.callerUid]}
+            size="xl"
+            appearance={callerAppearance}
+            adminCosmetics={adminCosmetics}
+          />
         </div>
         <div>
           <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
             Panggilan Suara Masuk
           </p>
-          <h2 className="font-display font-extrabold text-xl text-slate-900 dark:text-white mt-1">
-            {call.callerName}
-          </h2>
+          <div className="flex items-center justify-center gap-1.5 flex-wrap mt-1">
+            <h2 className="font-display font-extrabold text-xl text-slate-900 dark:text-white">
+              {call.callerName}
+            </h2>
+            <PlayerChatBadge appearance={callerAppearance} adminCosmetics={adminCosmetics} />
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Mikrofon hanya akan aktif jika kamu menerima panggilan ini. Tidak ada rekaman suara.
           </p>

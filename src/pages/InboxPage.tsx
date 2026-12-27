@@ -39,8 +39,13 @@ import {
   type InboxPreferencesDoc,
 } from '../lib/inboxService';
 import { subscribeMyConversations } from '../lib/chatService';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface InboxPageProps {
   user: FirebaseUser | null;
@@ -93,6 +98,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       .filter(Boolean);
   }, [conversations, user]);
   const avatarMap = usePlayerAvatars(chatPartnerUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(chatPartnerUids);
 
   const filteredItems = useMemo(() => {
     if (!user || tab === 'chat') return [];
@@ -369,6 +375,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 const otherUid = c.participantUids.find((u) => u !== user.uid) || '';
                 const otherName = c.participantNames?.[otherUid] || 'Pemain HAH?!';
                 const unread = Number(c.unreadBy?.[user.uid] || 0);
+                const otherApp = resolvePlayerAppearance({
+                  uid: otherUid,
+                  appearanceMap,
+                  localUserUid: user.uid,
+                });
                 return (
                   <button
                     key={c.id}
@@ -377,14 +388,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     className="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl px-2 cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <AvatarBadge
+                      <FramedAvatar
                         avatarId={c.participantAvatars?.[otherUid] || 'zap'}
                         photoUrl={avatarMap[otherUid]}
                         size="sm"
+                        appearance={otherApp}
+                        adminCosmetics={adminCosmetics}
                       />
                       <div className="min-w-0">
-                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                          {otherName}
+                        <p className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">{otherName}</span>
+                          <PlayerChatBadge appearance={otherApp} adminCosmetics={adminCosmetics} />
                         </p>
                         <p className="text-xs text-slate-500 truncate">
                           {c.lastMessagePreview || 'Buka percakapan...'}

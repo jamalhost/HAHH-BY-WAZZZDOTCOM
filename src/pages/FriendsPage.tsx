@@ -29,9 +29,17 @@ import {
   syncUserAccountDocs,
 } from '../lib/firestoreService';
 import { searchProfiles } from '../lib/socialService';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { InviteFriendModal, type InvitableFriend } from '../components/InviteFriendModal';
 import type { InvitePresetId } from '../game/inviteHelper';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  getPlayerProfileThemeClass,
+  isDarkPlayerProfileTheme,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface FriendsPageProps {
   user: FirebaseUser | null;
@@ -440,6 +448,20 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
     [friendships, userUid]
   );
 
+  const visibleFriendUids = useMemo(() => {
+    const out: string[] = [];
+    if (userUid) out.push(userUid);
+    for (const r of searchResults) if (r.uid) out.push(r.uid);
+    for (const f of incoming) if (f.requesterUid) out.push(f.requesterUid);
+    for (const f of outgoing) if (f.recipientUid) out.push(f.recipientUid);
+    for (const f of accepted) {
+      out.push(f.requesterUid === userUid ? f.recipientUid : f.requesterUid);
+    }
+    return out;
+  }, [userUid, searchResults, incoming, outgoing, accepted]);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(visibleFriendUids);
+  const avatarMap = usePlayerAvatars(visibleFriendUids);
+
   const invitableFriends = useMemo<InvitableFriend[]>(() => {
     return accepted.map((f) => {
       const isReq = f.requesterUid === userUid;
@@ -649,22 +671,43 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                   {searchResults.map((result) => {
                     const rel = getRelationshipWith(result.uid);
                     const ext = profilesByUid[result.uid];
+                    const app = resolvePlayerAppearance({
+                      uid: result.uid,
+                      isMe: result.uid === userUid,
+                      appearanceMap,
+                      localUserUid: userUid,
+                    });
+                    const profCls = getPlayerProfileThemeClass(app, adminCosmetics);
+                    const darkProf = isDarkPlayerProfileTheme(app, adminCosmetics);
                     return (
                       <div
                         key={result.uid}
-                        className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3 flex items-center justify-between gap-3"
+                        className={`rounded-2xl p-3 flex items-center justify-between gap-3 ${
+                          profCls || 'bg-slate-50 dark:bg-slate-800'
+                        }`}
                       >
                         <button
                           type="button"
                           onClick={() => onViewProfile?.(result.uid)}
                           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                         >
-                          <AvatarBadge avatarId={result.avatarId} size="sm" />
+                          <FramedAvatar
+                            avatarId={result.avatarId}
+                            photoUrl={avatarMap[result.uid]}
+                            size="sm"
+                            appearance={app}
+                            adminCosmetics={adminCosmetics}
+                          />
                           <div className="min-w-0">
-                            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                              {result.displayName}
+                            <p
+                              className={`font-bold text-sm flex flex-wrap items-center gap-1 ${
+                                darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                              }`}
+                            >
+                              <span className="truncate">{result.displayName}</span>
+                              <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                             </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            <p className={`text-xs truncate ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
                               Level {result.level}
                               {ext?.username ? ` · @${ext.username}` : ''}
                               {result.friendCode ? ` · ${result.friendCode}` : ''}
@@ -721,22 +764,43 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                 Permintaan Masuk ({incoming.length})
               </h2>
               <div className="space-y-3">
-                {incoming.map((f) => (
+                {incoming.map((f) => {
+                  const app = resolvePlayerAppearance({
+                    uid: f.requesterUid,
+                    appearanceMap,
+                    localUserUid: userUid,
+                  });
+                  const profCls = getPlayerProfileThemeClass(app, adminCosmetics);
+                  const darkProf = isDarkPlayerProfileTheme(app, adminCosmetics);
+                  return (
                   <div
                     key={f.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3"
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3 ${
+                      profCls || 'bg-slate-50 dark:bg-slate-800'
+                    }`}
                   >
                     <button
                       type="button"
                       onClick={() => onViewProfile?.(f.requesterUid)}
                       className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                     >
-                      <AvatarBadge avatarId={f.requesterAvatar} size="sm" />
+                      <FramedAvatar
+                        avatarId={f.requesterAvatar}
+                        photoUrl={avatarMap[f.requesterUid]}
+                        size="sm"
+                        appearance={app}
+                        adminCosmetics={adminCosmetics}
+                      />
                       <div className="min-w-0">
-                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                          {f.requesterName}
+                        <p
+                          className={`font-bold text-sm flex flex-wrap items-center gap-1 ${
+                            darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          <span className="truncate">{f.requesterName}</span>
+                          <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                         </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className={`text-xs ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
                           Ingin berteman denganmu
                         </p>
                       </div>
@@ -762,7 +826,8 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -790,11 +855,20 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                   const ext = profilesByUid[friendUid];
                   const isFriendOnline = ext?.isOnline === true;
                   const confirming = confirmRemoveId === f.id;
+                  const app = resolvePlayerAppearance({
+                    uid: friendUid,
+                    appearanceMap,
+                    localUserUid: userUid,
+                  });
+                  const profCls = getPlayerProfileThemeClass(app, adminCosmetics);
+                  const darkProf = isDarkPlayerProfileTheme(app, adminCosmetics);
 
                   return (
                     <div
                       key={f.id}
-                      className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3.5 flex flex-col gap-3"
+                      className={`rounded-2xl p-3.5 flex flex-col gap-3 ${
+                        profCls || 'bg-slate-50 dark:bg-slate-800'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-3">
                         <button
@@ -803,19 +877,30 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                         >
                           <div className="relative shrink-0">
-                            <AvatarBadge avatarId={friendAvatar} size="sm" />
+                            <FramedAvatar
+                              avatarId={friendAvatar}
+                              photoUrl={avatarMap[friendUid]}
+                              size="sm"
+                              appearance={app}
+                              adminCosmetics={adminCosmetics}
+                            />
                             <span
                               title={isFriendOnline ? 'Online' : 'Offline'}
-                              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-50 dark:border-slate-800 ${
+                              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-50 dark:border-slate-800 z-20 ${
                                 isFriendOnline ? 'bg-emerald-500' : 'bg-slate-400'
                               }`}
                             />
                           </div>
                           <div className="min-w-0">
-                            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                              {friendName}
+                            <p
+                              className={`font-bold text-sm flex flex-wrap items-center gap-1 ${
+                                darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                              }`}
+                            >
+                              <span className="truncate">{friendName}</span>
+                              <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                             </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            <p className={`text-xs truncate ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
                               {isFriendOnline ? 'Online' : 'Offline'}
                               {ext ? ` · Level ${ext.level}` : ''}
                               {ext?.username ? ` · @${ext.username}` : ''}
@@ -924,18 +1009,35 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                   Menunggu konfirmasi ({outgoing.length})
                 </p>
                 <div className="space-y-2">
-                  {outgoing.map((f) => (
+                  {outgoing.map((f) => {
+                    const app = resolvePlayerAppearance({
+                      uid: f.recipientUid,
+                      appearanceMap,
+                      localUserUid: userUid,
+                    });
+                    const profCls = getPlayerProfileThemeClass(app, adminCosmetics);
+                    const darkProf = isDarkPlayerProfileTheme(app, adminCosmetics);
+                    return (
                     <div
                       key={f.id}
-                      className="flex items-center justify-between text-sm text-slate-600 dark:text-slate-300 rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2"
+                      className={`flex items-center justify-between text-sm rounded-xl px-3 py-2 ${
+                        profCls || 'text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60'
+                      }`}
                     >
                       <button
                         type="button"
                         onClick={() => onViewProfile?.(f.recipientUid)}
-                        className="flex items-center gap-2 font-semibold cursor-pointer"
+                        className={`flex items-center gap-2 font-semibold cursor-pointer min-w-0 ${darkProf ? 'text-white' : ''}`}
                       >
-                        <AvatarBadge avatarId={f.recipientAvatar} size="sm" />
-                        <span>{f.recipientName}</span>
+                        <FramedAvatar
+                          avatarId={f.recipientAvatar}
+                          photoUrl={avatarMap[f.recipientUid]}
+                          size="sm"
+                          appearance={app}
+                          adminCosmetics={adminCosmetics}
+                        />
+                        <span className="truncate">{f.recipientName}</span>
+                        <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                       </button>
                       <button
                         type="button"
@@ -948,7 +1050,8 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                         Batalkan
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

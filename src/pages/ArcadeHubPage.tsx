@@ -70,9 +70,14 @@ import {
 } from '../lib/arcadeService';
 import type { FeatureLockConfig } from '../types/adminControl';
 import { ArcadePartyHud, ArcadePartyLobby } from '../components/arcade/ArcadePartyLobby';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 import { UnifiedArcadeDiscovery } from '../components/arcade/UnifiedArcadeDiscovery';
 import { submitBestRecordForArcade } from '../lib/bestRecordService';
 import { isRatingGame } from '../game/bestRecords';
@@ -179,9 +184,12 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
   activeMatchRef.current = activeMatch;
   userRef.current = user;
   displayNameRef.current = displayName;
-  const activeMatchAvatarMap = usePlayerAvatars(
-    activeMatch ? Object.values(activeMatch.players).map((p) => p.uid) : []
-  );
+  const activeMatchPlayerUids = activeMatch
+    ? Object.values(activeMatch.players).map((p) => p.uid)
+    : [];
+  const activeMatchAvatarMap = usePlayerAvatars(activeMatchPlayerUids);
+  const { appearanceMap: activeMatchAppearanceMap, adminCosmetics: activeMatchAdminCosmetics } =
+    usePublicAppearances(activeMatchPlayerUids);
 
   const buildPlayersSnap = useCallback(
     (m: ArcadeMatchDoc | null, fallbackScore = 0): ArcadeBroadcastPlayerSnap[] => {
@@ -1038,20 +1046,31 @@ export const ArcadeHubPage: React.FC<ArcadeHubPageProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {Object.values(activeMatch.players)
                   .sort((a, b) => a.seat - b.seat)
-                  .map((p) => (
+                  .map((p) => {
+                    const app = resolvePlayerAppearance({
+                      uid: p.uid,
+                      isMe: Boolean(user?.uid && p.uid === user.uid),
+                      appearanceMap: activeMatchAppearanceMap,
+                      localUserUid: user?.uid,
+                    });
+                    return (
                     <span
                       key={p.uid}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2 py-1 text-slate-100"
                     >
-                      <AvatarBadge
+                      <FramedAvatar
                         avatarId={p.avatarId || 'petir'}
                         photoUrl={activeMatchAvatarMap[p.uid]}
                         size="sm"
+                        appearance={app}
+                        adminCosmetics={activeMatchAdminCosmetics}
                       />
                       <span className="font-bold truncate max-w-[110px]">{p.displayName}</span>
+                      <PlayerChatBadge appearance={app} adminCosmetics={activeMatchAdminCosmetics} />
                       <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                     </span>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
           </div>

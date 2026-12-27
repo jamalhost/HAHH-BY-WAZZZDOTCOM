@@ -38,9 +38,14 @@ import type {
 import { PlayroomWordmark } from '../components/PlayroomWordmark';
 import { GameBoardRenderer } from '../components/GameBoardRenderer';
 import { playClickSound, playFinishSound } from '../../game/sound';
-import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
 import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../../components/PlayerCosmeticUI';
 
 interface PlayroomTvPageProps {
   initialRoomCode?: string;
@@ -204,10 +209,12 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
   const gameDef = snapshot ? PLAYROOM_GAMES_BY_ID[snapshot.gameId] : PLAYROOM_GAMES_BY_ID[initialGameId];
   const isActuallyLive = connStatus === 'connected' && Boolean(snapshot);
   const activePlayers = snapshot?.players || [];
-  const avatarMap = usePlayerAvatars([
+  const playroomUids = [
     ...activePlayers.map((p) => p.uid),
     ...(matchResult?.rankings || []).map((r) => r.uid),
-  ]);
+  ];
+  const avatarMap = usePlayerAvatars(playroomUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(playroomUids);
   const maxSlots = snapshot?.settings.maxPlayers || PLAYROOM_MAX_PLAYERS;
   const activeGameState = liveGameState || snapshot?.gameState || null;
 
@@ -446,17 +453,28 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
                       </div>
 
                       {player ? (
+                        (() => {
+                          const app = resolvePlayerAppearance({
+                            uid: player.uid,
+                            appearanceMap,
+                          });
+                          return (
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-2 min-w-0">
-                            <AvatarBadge
+                            <FramedAvatar
                               avatarId={player.avatarId || 'petir'}
                               photoUrl={player.uid ? avatarMap[player.uid] : null}
                               size="sm"
+                              appearance={app}
+                              adminCosmetics={adminCosmetics}
                             />
                             <div className="min-w-0">
-                              <p className="font-display font-extrabold text-sm truncate text-white">
-                                {player.displayName}
-                              </p>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <p className="font-display font-extrabold text-sm truncate text-white">
+                                  {player.displayName}
+                                </p>
+                                <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
+                              </div>
                               {player.uid && (
                                 <PlayerTitleBadge uid={player.uid} className="text-[9px] py-0.5 px-1" />
                               )}
@@ -483,6 +501,8 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
                             </span>
                           </div>
                         </div>
+                          );
+                        })()
                       ) : (
                         <p className="text-[11px] font-semibold text-slate-500">
                           {locked ? 'Terkunci' : 'Menunggu HP...'}
@@ -550,7 +570,12 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
             </div>
 
             <div className="w-full max-w-2xl space-y-2.5">
-              {(matchResult?.rankings || []).map((row) => (
+              {(matchResult?.rankings || []).map((row) => {
+                const app = resolvePlayerAppearance({
+                  uid: row.uid,
+                  appearanceMap,
+                });
+                return (
                 <div
                   key={row.playerId}
                   className={`rounded-2xl p-4 border-2 flex items-center justify-between gap-4 ${
@@ -569,15 +594,18 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
                     >
                       {row.slotLabel}
                     </span>
-                    <AvatarBadge
+                    <FramedAvatar
                       avatarId={row.avatarId || 'petir'}
                       photoUrl={row.uid ? avatarMap[row.uid] : null}
                       size="sm"
+                      appearance={app}
+                      adminCosmetics={adminCosmetics}
                     />
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       <span className="font-display font-extrabold text-base truncate">
                         {row.displayName}
                       </span>
+                      <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                       {row.uid && <PlayerTitleBadge uid={row.uid} />}
                     </div>
                   </div>
@@ -588,7 +616,8 @@ export const PlayroomTvPage: React.FC<PlayroomTvPageProps> = ({
                     <p className="text-[11px] font-bold text-emerald-400">+{row.xpEarned} XP</p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-3">

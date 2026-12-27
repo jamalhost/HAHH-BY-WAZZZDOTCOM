@@ -69,11 +69,17 @@ import {
   tallyVotes,
 } from '../game/family';
 import { playBellSound } from '../game/sound';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { FlagIcon } from '../components/FlagIcon';
 import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  getTvThemeClass,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface WatchBroadcastPageProps {
   roomId: string;
@@ -288,10 +294,20 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
   }, [session?.players]);
 
   const sortedFamily = useMemo(() => sortFamilyPlayers(familyPlayers), [familyPlayers]);
-  const avatarMap = usePlayerAvatars([
-    ...familyPlayers.map((p) => p.uid),
-    ...sortedPlayers.map((p) => p.uid),
-  ]);
+  const watchUids = useMemo(
+    () => [
+      session?.hostUid,
+      ...familyPlayers.map((p) => p.uid),
+      ...sortedPlayers.map((p) => p.uid),
+    ],
+    [session?.hostUid, familyPlayers, sortedPlayers]
+  );
+  const avatarMap = usePlayerAvatars(watchUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(watchUids);
+  const hostTvThemeCls = getTvThemeClass(
+    resolvePlayerAppearance({ uid: session?.hostUid, appearanceMap }),
+    adminCosmetics
+  );
 
   const currentFamilyQuestion = useMemo(() => {
     if (!familyRoom) return null;
@@ -590,20 +606,26 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                 <Users className="w-5 h-5 text-[#FACC15]" /> {sortedFamily.length} pemain sudah bergabung
               </p>
               <div className="flex flex-wrap justify-center gap-2 max-w-2xl">
-                {sortedFamily.map((p) => (
+                {sortedFamily.map((p) => {
+                  const pApp = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+                  return (
                   <span
                     key={p.id}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/10 border border-white/15 font-bold"
                   >
-                    <AvatarBadge
+                    <FramedAvatar
                       avatarId={p.avatarId}
                       photoUrl={(p.uid ? avatarMap[p.uid] : null) || p.photoUrl || null}
                       size="sm"
+                      appearance={pApp}
+                      adminCosmetics={adminCosmetics}
                     />
                     <span>{p.displayName}</span>
+                    <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
                     {p.uid && <PlayerTitleBadge uid={p.uid} />}
                   </span>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ) : familyRoom.phase === 'finished' ? (
@@ -613,7 +635,9 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                 Juara Keluarga: {sortedFamily[0]?.displayName || '—'}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-4xl">
-                {sortedFamily.slice(0, 3).map((p, idx) => (
+                {sortedFamily.slice(0, 3).map((p, idx) => {
+                  const pApp = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+                  return (
                   <div
                     key={p.id}
                     className={`rounded-3xl p-6 border-2 ${
@@ -625,17 +649,21 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                     <Trophy className="w-8 h-8 mx-auto mb-2" />
                     <p className="text-xs font-extrabold uppercase">Peringkat #{idx + 1}</p>
                     <div className="mt-2 flex flex-col items-center gap-1">
-                      <AvatarBadge
+                      <FramedAvatar
                         avatarId={p.avatarId}
                         photoUrl={(p.uid ? avatarMap[p.uid] : null) || p.photoUrl || null}
                         size="lg"
+                        appearance={pApp}
+                        adminCosmetics={adminCosmetics}
                       />
                       <p className="font-display font-extrabold text-2xl truncate max-w-full">{p.displayName}</p>
+                      <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
                       {p.uid && <PlayerTitleBadge uid={p.uid} />}
                     </div>
                     <p className="font-display font-extrabold text-4xl mt-2">{p.score}</p>
                   </div>
-                ))}
+                  );
+                })}
               </div>
               {awards.length > 0 && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full max-w-4xl">
@@ -756,12 +784,21 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   )}
                   {familyRoom.currentRoundMode === 'poll' && familyRoom.phase === 'reveal' && (
                     <div className="max-w-2xl mx-auto space-y-3 text-left pt-2">
-                      {tvPollTally.map((row) => (
+                      {tvPollTally.map((row) => {
+                        const rowApp = resolvePlayerAppearance({ uid: row.uid, appearanceMap });
+                        return (
                         <div key={row.playerId} className="space-y-1">
                           <div className="flex items-center justify-between text-sm font-bold">
                             <span className="flex items-center gap-2 text-white">
-                              <AvatarBadge avatarId={row.avatarId} photoUrl={(row.uid ? avatarMap[row.uid] : null) || row.photoUrl || null} size="sm" />
-                              {row.displayName}
+                              <FramedAvatar
+                                avatarId={row.avatarId}
+                                photoUrl={(row.uid ? avatarMap[row.uid] : null) || row.photoUrl || null}
+                                size="sm"
+                                appearance={rowApp}
+                                adminCosmetics={adminCosmetics}
+                              />
+                              <span>{row.displayName}</span>
+                              <PlayerChatBadge appearance={rowApp} adminCosmetics={adminCosmetics} />
                             </span>
                             <span className="text-yellow-300">{row.votes} suara ({row.pct}%)</span>
                           </div>
@@ -772,7 +809,8 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                             />
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                   {familyRoom.currentRoundMode === 'truefalse' && familyRoom.currentQuestionStatement && (
@@ -795,16 +833,20 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                       </p>
                       {(() => {
                         const buzzP = familyPlayers.find((fp) => fp.id === familyRoom.buzzerWinnerId);
+                        const buzzApp = resolvePlayerAppearance({ uid: buzzP?.uid, appearanceMap });
                         return (
                           <div className="flex items-center justify-center gap-3 flex-wrap">
-                            <AvatarBadge
+                            <FramedAvatar
                               avatarId={buzzP?.avatarId || familyRoom.buzzerWinnerAvatar || 'petir'}
                               photoUrl={(buzzP?.uid ? avatarMap[buzzP.uid] : null) || buzzP?.photoUrl || null}
                               size="md"
+                              appearance={buzzApp}
+                              adminCosmetics={adminCosmetics}
                             />
                             <p className="font-display font-extrabold text-3xl sm:text-5xl">
                               {familyRoom.buzzerWinnerName}
                             </p>
+                            <PlayerChatBadge appearance={buzzApp} adminCosmetics={adminCosmetics} />
                             {buzzP?.uid && <PlayerTitleBadge uid={buzzP.uid} />}
                           </div>
                         );
@@ -898,7 +940,9 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   </div>
                 )}
                 <div className="space-y-2.5">
-                  {sortedFamily.map((p, idx) => (
+                  {sortedFamily.map((p, idx) => {
+                    const pApp = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+                    return (
                     <div
                       key={p.id}
                       className={`rounded-2xl px-4 py-3 flex items-center gap-3 border ${
@@ -910,10 +954,12 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                       <span className="font-display font-extrabold text-xl w-7 text-center text-[#FACC15]">
                         {idx + 1}
                       </span>
-                      <AvatarBadge
+                      <FramedAvatar
                         avatarId={p.avatarId}
                         photoUrl={(p.uid ? avatarMap[p.uid] : null) || p.photoUrl || null}
                         size="sm"
+                        appearance={pApp}
+                        adminCosmetics={adminCosmetics}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -926,6 +972,7 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                             )}
                             <span className="truncate">{p.displayName}</span>
                           </p>
+                          <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
                           {p.uid && <PlayerTitleBadge uid={p.uid} />}
                         </div>
                         <p className="text-xs text-slate-400">
@@ -939,7 +986,8 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                       </div>
                       <span className="font-display font-extrabold text-2xl">{p.score}</span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </>
@@ -981,7 +1029,9 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
   return (
     <div
       ref={containerRef}
-      className="min-h-screen bg-[#0B1120] text-white flex flex-col justify-between p-4 sm:p-8 select-none"
+      className={`min-h-screen text-white flex flex-col justify-between p-4 sm:p-8 select-none ${
+        hostTvThemeCls || 'bg-[#0B1120]'
+      }`}
     >
       {/* Top Broadcast Bar */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
@@ -1086,7 +1136,9 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
               Juara: {session.winnerName || sortedPlayers[0]?.displayName || '—'}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-4xl">
-              {sortedPlayers.slice(0, 3).map((p, idx) => (
+              {sortedPlayers.slice(0, 3).map((p, idx) => {
+                const pApp = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+                return (
                 <div
                   key={p.uid}
                   className={`rounded-3xl p-6 border-2 ${
@@ -1098,19 +1150,23 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                   <Trophy className="w-8 h-8 mx-auto mb-2" />
                   <p className="text-xs font-extrabold uppercase">Peringkat #{idx + 1}</p>
                   <div className="mt-2 flex flex-col items-center gap-1">
-                    <AvatarBadge
+                    <FramedAvatar
                       avatarId={p.avatarId}
                       photoUrl={avatarMap[p.uid] || p.photoUrl || null}
                       size="lg"
+                      appearance={pApp}
+                      adminCosmetics={adminCosmetics}
                     />
                     <p className="font-display font-extrabold text-2xl truncate max-w-full">{p.displayName}</p>
+                    <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
                     <PlayerTitleBadge uid={p.uid} />
                   </div>
                   <p className="font-display font-extrabold text-4xl mt-2">
                     {p.score.toLocaleString('id-ID')}
                   </p>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -1170,7 +1226,9 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                     <Trophy className="w-5 h-5" /> Scoreboard Live
                   </p>
                   <div className="space-y-2.5">
-                    {sortedPlayers.map((p, idx) => (
+                    {sortedPlayers.map((p, idx) => {
+                      const pApp = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+                      return (
                       <div
                         key={p.uid}
                         className={`rounded-2xl px-4 py-3 flex items-center gap-3 border ${
@@ -1182,14 +1240,17 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                         <span className="font-display font-extrabold text-xl w-7 text-center text-[#FACC15]">
                           {idx + 1}
                         </span>
-                        <AvatarBadge
+                        <FramedAvatar
                           avatarId={p.avatarId}
                           photoUrl={avatarMap[p.uid] || p.photoUrl || null}
                           size="sm"
+                          appearance={pApp}
+                          adminCosmetics={adminCosmetics}
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="font-extrabold text-base sm:text-lg truncate">{p.displayName}</p>
+                            <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
                             <PlayerTitleBadge uid={p.uid} />
                           </div>
                           <p className="text-xs text-slate-400">
@@ -1200,7 +1261,8 @@ export const WatchBroadcastPage: React.FC<WatchBroadcastPageProps> = ({
                           {p.score.toLocaleString('id-ID')}
                         </span>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 

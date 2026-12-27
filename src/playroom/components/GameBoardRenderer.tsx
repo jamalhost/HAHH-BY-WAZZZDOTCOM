@@ -1,10 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { CheckCircle2, Clock, Crown, HelpCircle, Trophy } from 'lucide-react';
 import type { PlayroomGameStatePayload, PlayroomPlayer } from '../types/playroom';
-import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
 import { QuestionFormulaHint } from '../../components/QuestionFormulaHint';
 import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../../components/PlayerCosmeticUI';
 
 interface GameBoardRendererProps {
   gameState: PlayroomGameStatePayload;
@@ -22,7 +27,9 @@ export const GameBoardRenderer: React.FC<GameBoardRendererProps> = ({
     for (const p of players) m.set(p.id, p);
     return m;
   }, [players]);
-  const avatarMap = usePlayerAvatars(players.map((p) => p.uid));
+  const playerUids = players.map((p) => p.uid);
+  const avatarMap = usePlayerAvatars(playerUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(playerUids);
 
   const data = gameState.data || {};
   const turnPlayer = gameState.turnPlayerId ? playerMap.get(gameState.turnPlayerId) : null;
@@ -98,7 +105,9 @@ export const GameBoardRenderer: React.FC<GameBoardRendererProps> = ({
             </div>
             {[...players]
               .sort((a, b) => b.score - a.score || a.slot - b.slot)
-              .map((p, idx) => (
+              .map((p, idx) => {
+                const app = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+                return (
                 <div
                   key={p.id}
                   className="flex items-center gap-2 rounded-xl bg-slate-900/90 border border-slate-800 px-2.5 py-2"
@@ -106,16 +115,19 @@ export const GameBoardRenderer: React.FC<GameBoardRendererProps> = ({
                   <span className="text-xs font-extrabold text-slate-400 w-4 tabular-nums">
                     {idx === 0 ? <Crown className="w-3.5 h-3.5 text-[#FACC15]" /> : idx + 1}
                   </span>
-                  <AvatarBadge
+                  <FramedAvatar
                     avatarId={p.avatarId || 'petir'}
                     photoUrl={p.uid ? avatarMap[p.uid] : null}
                     size="sm"
+                    appearance={app}
+                    adminCosmetics={adminCosmetics}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1 flex-wrap">
                       <span className="text-xs font-bold text-white truncate">
                         {p.displayName}
                       </span>
+                      <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                       {p.uid && (
                         <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                       )}
@@ -126,7 +138,8 @@ export const GameBoardRenderer: React.FC<GameBoardRendererProps> = ({
                     {p.score}
                   </span>
                 </div>
-              ))}
+                );
+              })}
           </aside>
         )}
       </div>

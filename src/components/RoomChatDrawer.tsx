@@ -20,7 +20,6 @@ import {
 } from '../lib/chatService';
 import { checkRateLimit, evaluateChatMessage } from '../game/chatFilter';
 import { VoicePanel } from './VoicePanel';
-import { AvatarBadge } from './AvatarBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
 import {

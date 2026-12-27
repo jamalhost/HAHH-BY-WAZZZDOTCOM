@@ -43,8 +43,15 @@ import {
 } from '../lib/socialService';
 import { compressChatPhoto } from '../lib/imageUtils';
 import { checkRateLimit } from '../game/chatFilter';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  getPlayerProfileThemeClass,
+  isDarkPlayerProfileTheme,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 const EDIT_WINDOW_MS = 5 * 60 * 1000;
 const QUICK_EMOJIS = ['😂', '🔥', '👍', '❤️', '🙏', '🎮'];
@@ -156,6 +163,20 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     return out;
   }, [user?.uid, otherUid, conversations, searchResults]);
   const avatarMap = usePlayerAvatars(avatarUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(avatarUids);
+  const otherApp = resolvePlayerAppearance({
+    uid: otherUid,
+    appearanceMap,
+    localUserUid: user?.uid,
+  });
+  const otherProfCls = getPlayerProfileThemeClass(otherApp, adminCosmetics);
+  const otherDarkProf = isDarkPlayerProfileTheme(otherApp, adminCosmetics);
+  const myApp = resolvePlayerAppearance({
+    uid: user?.uid,
+    isMe: true,
+    appearanceMap,
+    localUserUid: user?.uid,
+  });
 
   const handleStartConversation = async (target: ExtendedUserProfile) => {
     if (!user) return;
@@ -322,20 +343,36 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
           {searchResults.length > 0 && (
             <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-2 space-y-1">
               <p className="text-[10px] font-bold text-[#2563EB] px-1">Hasil Pencarian</p>
-              {searchResults.map((p) => (
+              {searchResults.map((p) => {
+                const pApp = resolvePlayerAppearance({
+                  uid: p.uid,
+                  appearanceMap,
+                  localUserUid: user.uid,
+                });
+                return (
                 <button
                   key={p.uid}
                   type="button"
                   onClick={() => handleStartConversation(p)}
                   className="w-full flex items-center gap-2 p-2 rounded-xl hover:bg-white dark:hover:bg-slate-800 text-left cursor-pointer"
                 >
-                  <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="sm" />
+                  <FramedAvatar
+                    avatarId={p.avatarId}
+                    photoUrl={avatarMap[p.uid]}
+                    size="sm"
+                    appearance={pApp}
+                    adminCosmetics={adminCosmetics}
+                  />
                   <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">{p.displayName}</p>
+                    <p className="text-xs font-bold flex items-center gap-1 flex-wrap">
+                      <span className="truncate">{p.displayName}</span>
+                      <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
+                    </p>
                     <p className="text-[10px] text-slate-500">@{p.username}</p>
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -351,6 +388,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 const partnerUid = c.participantUids.find((u) => u !== user.uid) || '';
                 const unread = c.unreadBy?.[user.uid] || 0;
                 const active = c.id === activeConvId;
+                const partnerApp = resolvePlayerAppearance({
+                  uid: partnerUid,
+                  appearanceMap,
+                  localUserUid: user.uid,
+                });
                 return (
                   <button
                     key={c.id}
@@ -362,14 +404,17 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                         : 'bg-slate-50 dark:bg-slate-800/60 border-transparent hover:border-slate-300'
                     }`}
                   >
-                    <AvatarBadge
+                    <FramedAvatar
                       avatarId={c.participantAvatars?.[partnerUid] || 'zap'}
                       photoUrl={avatarMap[partnerUid]}
                       size="sm"
+                      appearance={partnerApp}
+                      adminCosmetics={adminCosmetics}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold truncate">
-                        {c.participantNames?.[partnerUid] || 'Pemain'}
+                      <p className="text-xs font-extrabold flex items-center gap-1 min-w-0">
+                        <span className="truncate">{c.participantNames?.[partnerUid] || 'Pemain'}</span>
+                        <PlayerChatBadge appearance={partnerApp} adminCosmetics={adminCosmetics} />
                       </p>
                       <p className={`text-[11px] truncate ${active ? 'text-blue-100' : 'text-slate-500'}`}>
                         {c.lastMessagePreview || 'Mulai percakapan'}
@@ -398,22 +443,35 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
             </div>
           ) : (
             <>
-              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div
+                className={`px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 ${
+                  otherProfCls || ''
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => onViewProfile(otherUid)}
-                  className="flex items-center gap-2.5 cursor-pointer"
+                  className="flex items-center gap-2.5 cursor-pointer min-w-0"
                 >
-                  <AvatarBadge
+                  <FramedAvatar
                     avatarId={otherAvatar}
                     photoUrl={avatarMap[otherUid]}
                     size="sm"
+                    appearance={otherApp}
+                    adminCosmetics={adminCosmetics}
                   />
-                  <div className="text-left">
-                    <p className="font-display font-bold text-sm text-slate-900 dark:text-white">
-                      {otherName}
+                  <div className="text-left min-w-0">
+                    <p
+                      className={`font-display font-bold text-sm flex items-center gap-1.5 flex-wrap ${
+                        otherDarkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      <span className="truncate">{otherName}</span>
+                      <PlayerChatBadge appearance={otherApp} adminCosmetics={adminCosmetics} />
                     </p>
-                    <p className="text-[10px] text-slate-500">Lihat profil</p>
+                    <p className={`text-[10px] ${otherDarkProf ? 'text-slate-200' : 'text-slate-500'}`}>
+                      Lihat profil
+                    </p>
                   </div>
                 </button>
                 <div className="flex items-center gap-1.5">
@@ -474,10 +532,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                             aria-label={`Lihat profil ${otherName}`}
                             className="shrink-0 cursor-pointer"
                           >
-                            <AvatarBadge
+                            <FramedAvatar
                               avatarId={otherAvatar}
                               photoUrl={avatarMap[m.senderUid || otherUid]}
                               size="xs"
+                              appearance={otherApp}
+                              adminCosmetics={adminCosmetics}
                             />
                           </button>
                         )}
@@ -548,10 +608,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                         </div>
                         {mine && (
                           <div className="shrink-0">
-                            <AvatarBadge
+                            <FramedAvatar
                               avatarId={myAvatarId}
                               photoUrl={avatarMap[user.uid]}
                               size="xs"
+                              appearance={myApp}
+                              adminCosmetics={adminCosmetics}
                             />
                           </div>
                         )}

@@ -27,9 +27,16 @@ import {
 import { blockUser } from '../lib/socialService';
 import { submitChatReport } from '../lib/chatService';
 import { ACHIEVEMENTS } from '../game/engine';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { QrShareModal } from '../components/QrShareModal';
+import {
+  FramedAvatar,
+  getPlayerProfileThemeClass,
+  isDarkPlayerProfileTheme,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface PublicProfilePageProps {
   usernameOrUid: string;
@@ -57,6 +64,7 @@ export const PublicProfilePage: React.FC<PublicProfilePageProps> = ({
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [qrOpen, setQrOpen] = useState(false);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances([profile?.uid, myUid]);
 
   useEffect(() => {
     let active = true;
@@ -151,6 +159,15 @@ export const PublicProfilePage: React.FC<PublicProfilePageProps> = ({
     onShowToast(`${profile.displayName} diblokir.`);
   };
 
+  const targetAppearance = resolvePlayerAppearance({
+    uid: profile.uid,
+    isMe,
+    appearanceMap,
+    localUserUid: myUid,
+  });
+  const profileThemeCls = getPlayerProfileThemeClass(targetAppearance, adminCosmetics);
+  const darkProfile = isDarkPlayerProfileTheme(targetAppearance, adminCosmetics);
+
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <div className="flex items-center justify-between gap-2">
@@ -170,25 +187,40 @@ export const PublicProfilePage: React.FC<PublicProfilePageProps> = ({
         </button>
       </div>
 
-      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 space-y-5">
+      <section
+        className={`rounded-3xl border-2 border-slate-900 dark:border-slate-700 p-6 space-y-5 ${
+          profileThemeCls || 'bg-white dark:bg-slate-900'
+        }`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <AvatarBadge
+          <FramedAvatar
             avatarId={profile.avatarId}
             photoUrl={showAvatar ? avatarUrl : null}
             size="xl"
             online={showOnline ? profile.isOnline : undefined}
+            appearance={targetAppearance}
+            adminCosmetics={adminCosmetics}
           />
           <div className="flex-1 min-w-0">
-            <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+            <h1
+              className={`font-display font-extrabold text-2xl flex flex-wrap items-center gap-2 ${
+                darkProfile ? 'text-white' : 'text-slate-900 dark:text-white'
+              }`}
+            >
               <span>{profile.displayName}</span>
+              <PlayerChatBadge appearance={targetAppearance} adminCosmetics={adminCosmetics} />
               <PlayerTitleBadge uid={profile.uid} />
             </h1>
-            <p className="text-xs font-bold text-[#2563EB]">@{profile.username}</p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className={`text-xs font-bold ${darkProfile ? 'text-sky-300' : 'text-[#2563EB]'}`}>
+              @{profile.username}
+            </p>
+            <p className={`text-xs mt-1 ${darkProfile ? 'text-slate-200' : 'text-slate-500'}`}>
               Level {profile.level} · {profile.xp.toLocaleString('id-ID')} XP
             </p>
             {showBio && profile.bio && (
-              <p className="text-sm text-slate-700 dark:text-slate-200 mt-2">{profile.bio}</p>
+              <p className={`text-sm mt-2 ${darkProfile ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
+                {profile.bio}
+              </p>
             )}
           </div>
         </div>

@@ -25,7 +25,14 @@ import {
 import { fetchSyncedAvatarUrl } from '../lib/avatarStorageService';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { submitChatReport } from '../lib/chatService';
-import { AvatarBadge } from '../components/AvatarBadge';
+import {
+  FramedAvatar,
+  getPlayerProfileThemeClass,
+  isDarkPlayerProfileTheme,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface PublicProfileModalProps {
   targetUid: string | null;
@@ -67,6 +74,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Profil/bio tidak pantas');
   const [notice, setNotice] = useState<string | null>(null);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances([targetUid, myUid]);
 
   useEffect(() => {
     if (!targetUid) return;
@@ -190,27 +198,54 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-4">
-              <AvatarBadge
-                avatarId={profile.avatarId}
-                photoUrl={profile.visibility?.photo !== false ? photo : null}
-                size="xl"
-                online={profile.visibility?.onlineStatus !== false ? profile.isOnline : undefined}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="font-display font-extrabold text-xl text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
-                  <span className="truncate">{profile.displayName}</span>
-                  <PlayerTitleBadge uid={profile.uid} />
-                </p>
-                <p className="text-xs font-bold text-[#2563EB]">@{profile.username}</p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Level {profile.level} · {profile.xp.toLocaleString('id-ID')} XP
-                </p>
-                {profile.visibility?.bio !== false && profile.bio && (
-                  <p className="text-xs text-slate-700 dark:text-slate-200 mt-2">{profile.bio}</p>
-                )}
-              </div>
-            </div>
+            {(() => {
+              const targetApp = resolvePlayerAppearance({
+                uid: profile.uid,
+                isMe,
+                appearanceMap,
+                localUserUid: myUid,
+              });
+              const profCls = getPlayerProfileThemeClass(targetApp, adminCosmetics);
+              const darkProf = isDarkPlayerProfileTheme(targetApp, adminCosmetics);
+              return (
+                <div
+                  className={`flex items-center gap-4 rounded-2xl p-4 ${
+                    profCls ? `${profCls} border border-black/10 dark:border-white/10` : 'bg-slate-50/70 dark:bg-slate-800/50'
+                  }`}
+                >
+                  <FramedAvatar
+                    avatarId={profile.avatarId}
+                    photoUrl={profile.visibility?.photo !== false ? photo : null}
+                    size="xl"
+                    online={profile.visibility?.onlineStatus !== false ? profile.isOnline : undefined}
+                    appearance={targetApp}
+                    adminCosmetics={adminCosmetics}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`font-display font-extrabold text-xl flex flex-wrap items-center gap-1.5 ${
+                        darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      <span className="truncate">{profile.displayName}</span>
+                      <PlayerChatBadge appearance={targetApp} adminCosmetics={adminCosmetics} />
+                      <PlayerTitleBadge uid={profile.uid} />
+                    </p>
+                    <p className={`text-xs font-bold ${darkProf ? 'text-sky-300' : 'text-[#2563EB]'}`}>
+                      @{profile.username}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${darkProf ? 'text-slate-200' : 'text-slate-500'}`}>
+                      Level {profile.level} · {profile.xp.toLocaleString('id-ID')} XP
+                    </p>
+                    {profile.visibility?.bio !== false && profile.bio && (
+                      <p className={`text-xs mt-2 ${darkProf ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
+                        {profile.bio}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {!isMe && (
               <div className="flex flex-wrap gap-2">

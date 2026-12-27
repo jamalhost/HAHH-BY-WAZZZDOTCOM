@@ -45,10 +45,15 @@ import { MotionController } from '../controllers/MotionController';
 import { HybridController } from '../controllers/HybridController';
 import { GameBoardRenderer } from '../components/GameBoardRenderer';
 import { PlayroomWordmark } from '../components/PlayroomWordmark';
-import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayerTitleBadge } from '../../components/PlayerTitleBadge';
 import { QuestionFormulaHint } from '../../components/QuestionFormulaHint';
 import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../../components/PlayerCosmeticUI';
 
 interface PlayroomControllerPageProps {
   roomCode: string;
@@ -267,7 +272,16 @@ export const PlayroomControllerPage: React.FC<PlayroomControllerPageProps> = ({
   );
 
   const me = snapshot?.players.find((p) => p.id === myPlayerId) || null;
-  const controllerAvatarMap = usePlayerAvatars([me?.uid, userUid]);
+  const controllerUids = [me?.uid, userUid];
+  const controllerAvatarMap = usePlayerAvatars(controllerUids);
+  const { appearanceMap: controllerAppearanceMap, adminCosmetics } =
+    usePublicAppearances(controllerUids);
+  const myAppearance = resolvePlayerAppearance({
+    uid: me?.uid || userUid,
+    isMe: true,
+    appearanceMap: controllerAppearanceMap,
+    localUserUid: userUid,
+  });
   const activeGame = gameState || snapshot?.gameState || null;
   const gameDef = snapshot ? PLAYROOM_GAMES_BY_ID[snapshot.gameId] : null;
   const supportsMotion = Boolean(gameDef?.controllers.includes('motion'));
@@ -484,15 +498,18 @@ export const PlayroomControllerPage: React.FC<PlayroomControllerPageProps> = ({
               {me.slotLabel}
             </span>
           )}
-          <AvatarBadge
+          <FramedAvatar
             avatarId={me?.avatarId || defaultAvatarId}
             photoUrl={(me?.uid ? controllerAvatarMap[me.uid] : null) || (userUid ? controllerAvatarMap[userUid] : null) || null}
             size="sm"
+            appearance={myAppearance}
+            adminCosmetics={adminCosmetics}
           />
-          <div className="min-w-0 flex items-center gap-1.5">
+          <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
             <span className="font-display font-extrabold text-sm truncate">
               {me?.displayName || nameInput}
             </span>
+            <PlayerChatBadge appearance={myAppearance} adminCosmetics={adminCosmetics} />
             {(me?.uid || userUid) && (
               <PlayerTitleBadge uid={me?.uid || userUid} className="text-[9px] py-0.5 px-1 hidden sm:inline-flex" />
             )}

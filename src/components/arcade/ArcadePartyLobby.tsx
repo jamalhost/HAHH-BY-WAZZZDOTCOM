@@ -27,9 +27,14 @@ import {
   toggleArcadePlayerReady,
   updateArcadeMatchState,
 } from '../../lib/arcadeService';
-import { AvatarBadge } from '../AvatarBadge';
 import { PlayerTitleBadge } from '../PlayerTitleBadge';
 import { usePlayerAvatars } from '../../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../PlayerCosmeticUI';
 
 interface ArcadePartyLobbyProps {
   game: ArcadeGameDef;
@@ -300,7 +305,9 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
 
   const isHost = Boolean(myUid && match.hostUid === myUid);
   const players = Object.values(match.players).sort((a, b) => (b.score || 0) - (a.score || 0));
-  const avatarMap = usePlayerAvatars(players.map((p) => p.uid));
+  const playerUids = players.map((p) => p.uid);
+  const avatarMap = usePlayerAvatars(playerUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(playerUids);
   const myPlayer = myUid ? match.players[myUid] : undefined;
   const allFinishedRound =
     match.playerUids.length > 0 &&
@@ -504,6 +511,12 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {players.map((p, idx) => {
               const finishedRound = match.roundFinishedUids?.includes(p.uid);
+              const app = resolvePlayerAppearance({
+                uid: p.uid,
+                isMe: Boolean(myUid && p.uid === myUid),
+                appearanceMap,
+                localUserUid: myUid,
+              });
               return (
                 <div
                   key={p.uid}
@@ -513,10 +526,12 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
                     <span className="font-display font-extrabold text-[#FACC15] w-5 shrink-0">
                       #{idx + 1}
                     </span>
-                    <AvatarBadge
+                    <FramedAvatar
                       avatarId={p.avatarId || 'petir'}
                       photoUrl={avatarMap[p.uid]}
                       size="sm"
+                      appearance={app}
+                      adminCosmetics={adminCosmetics}
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1 flex-wrap">
@@ -526,6 +541,7 @@ export const ArcadePartyHud: React.FC<ArcadePartyHudProps> = ({
                             <Crown className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
                           )}
                         </p>
+                        <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                         <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                       </div>
                       <p className="text-[10px] text-slate-400">

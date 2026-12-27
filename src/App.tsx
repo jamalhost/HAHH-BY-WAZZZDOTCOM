@@ -370,7 +370,6 @@ export default function App() {
   // Live cloud wallet sync so admin coin grants & cross-device purchases reflect immediately
   useEffect(() => {
     if (!user?.uid) return;
-    let initialPublished = false;
     const unsub = subscribeMyWalletCoins(user.uid, (cloudCoins, data) => {
       setWallet((prev) => {
         const nextOwned = Array.isArray(data.ownedIds)
@@ -384,15 +383,30 @@ export default function App() {
           customBadge: data.customBadge !== undefined ? data.customBadge : prev.customBadge,
         };
         saveCosmeticWallet(next);
-        if (!initialPublished) {
-          initialPublished = true;
-          void syncPublicAppearanceToCloud(user.uid, next);
-        }
         return next;
       });
     });
     return unsub;
   }, [user?.uid]);
+
+  // Always publish equipped cosmetics & custom badge to public_appearance/{uid} so other players see them everywhere
+  const lastPublishedAppearanceKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!user?.uid || !user.emailVerified || !isOnline) return;
+    const eq = wallet.equipped;
+    const cb = wallet.customBadge;
+    const key = [
+      user.uid,
+      eq?.frame || '',
+      eq?.tv_theme || '',
+      eq?.profile_theme || '',
+      eq?.chat_badge || '',
+      cb ? `${cb.text}|${cb.bgHex}|${cb.textHex}|${cb.animation || 'none'}` : '',
+    ].join('|');
+    if (lastPublishedAppearanceKeyRef.current === key) return;
+    lastPublishedAppearanceKeyRef.current = key;
+    void syncPublicAppearanceToCloud(user.uid, wallet);
+  }, [user?.uid, user?.emailVerified, isOnline, wallet.equipped, wallet.customBadge]);
 
   const handleAwardCoins = useCallback(
     (coins: number, label?: string) => {

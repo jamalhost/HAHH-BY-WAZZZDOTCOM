@@ -26,8 +26,16 @@ import { LocalScoreRow } from '../game/storage';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { fetchBestRecordsLeaderboard } from '../lib/bestRecordService';
 import { ARCADE_GAMES } from '../arcade/registry';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { CategoryId } from '../types';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  getPlayerProfileThemeClass,
+  isDarkPlayerProfileTheme,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface LeaderboardPageProps {
   localScores: LocalScoreRow[];
@@ -210,6 +218,20 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
     if (!currentUserUid) return null;
     return rankedAll.find((r) => r.userId === currentUserUid) ?? null;
   }, [rankedAll, period, currentUserUid, currentDisplayName]);
+
+  const visibleAppearanceUids = useMemo(() => {
+    const out: string[] = [];
+    if (currentUserUid) out.push(currentUserUid);
+    for (const r of podiumRows) {
+      if (r.userId && !r.userId.startsWith('local_')) out.push(r.userId);
+    }
+    for (const r of pageRows) {
+      if (r.userId && !r.userId.startsWith('local_')) out.push(r.userId);
+    }
+    return out;
+  }, [currentUserUid, podiumRows, pageRows]);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(visibleAppearanceUids);
+  const avatarMap = usePlayerAvatars(visibleAppearanceUids);
 
   const metricLabel = selectedBoard.metric === 'rating' ? 'Rating Elo' : 'Skor';
   const visibleBoards = group === 'quiz' ? QUIZ_BOARDS : ARCADE_BOARDS;
@@ -435,29 +457,55 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               : isSecond
                 ? 'text-slate-500 dark:text-slate-300'
                 : 'text-orange-600 dark:text-orange-400';
+            const isMeRow =
+              period === 'local'
+                ? entry.username.trim().toLowerCase() ===
+                  currentDisplayName.trim().toLowerCase()
+                : Boolean(currentUserUid && entry.userId === currentUserUid);
+            const app = resolvePlayerAppearance({
+              uid: entry.userId.startsWith('local_') ? null : entry.userId,
+              isMe: isMeRow,
+              appearanceMap,
+              localUserUid: currentUserUid,
+            });
+            const profCls = getPlayerProfileThemeClass(app, adminCosmetics);
+            const darkProf = isDarkPlayerProfileTheme(app, adminCosmetics);
             return (
               <div
                 key={entry.id}
-                className={`rounded-3xl border-2 p-4 flex items-center gap-3.5 ${ringClass}`}
+                className={`rounded-3xl border-2 p-4 flex items-center gap-3.5 ${
+                  profCls ? `${profCls} ${isFirst ? 'border-[#CA8A04]' : isSecond ? 'border-slate-400' : 'border-orange-400'}` : ringClass
+                }`}
               >
                 <div className="relative shrink-0">
-                  <AvatarBadge avatarId={entry.avatarId} size="md" />
+                  <FramedAvatar
+                    avatarId={entry.avatarId}
+                    photoUrl={entry.userId.startsWith('local_') ? null : avatarMap[entry.userId]}
+                    size="md"
+                    appearance={app}
+                    adminCosmetics={adminCosmetics}
+                  />
                   <span
-                    className={`absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 flex items-center justify-center ${badgeColor}`}
+                    className={`absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 flex items-center justify-center z-20 ${badgeColor}`}
                   >
                     <BadgeIcon className="w-3.5 h-3.5" />
                   </span>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className={`text-[11px] font-extrabold uppercase ${badgeColor}`}>
+                  <p className={`text-[11px] font-extrabold uppercase ${darkProf && isSecond ? 'text-slate-200' : badgeColor}`}>
                     Juara #{entry.rank}
                   </p>
-                  <p className="font-display font-extrabold text-sm text-slate-900 dark:text-white truncate">
-                    {entry.username}
+                  <p
+                    className={`font-display font-extrabold text-sm flex flex-wrap items-center gap-1.5 ${
+                      darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{entry.username}</span>
+                    <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                   </p>
-                  <p className="font-display font-extrabold text-lg text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                  <p className={`font-display font-extrabold text-lg tabular-nums ${darkProf ? 'text-sky-300' : 'text-[#2563EB] dark:text-[#60A5FA]'}`}>
                     {entry.bestScore.toLocaleString('id-ID')}{' '}
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <span className={`text-[11px] font-bold ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
                       {selectedBoard.metric === 'rating' ? 'Elo' : 'poin'}
                     </span>
                   </p>
@@ -527,13 +575,23 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                         ? entry.username.trim().toLowerCase() ===
                           currentDisplayName.trim().toLowerCase()
                         : Boolean(currentUserUid && entry.userId === currentUserUid);
+                    const app = resolvePlayerAppearance({
+                      uid: entry.userId.startsWith('local_') ? null : entry.userId,
+                      isMe,
+                      appearanceMap,
+                      localUserUid: currentUserUid,
+                    });
+                    const profCls = getPlayerProfileThemeClass(app, adminCosmetics);
+                    const darkProf = isDarkPlayerProfileTheme(app, adminCosmetics);
                     return (
                       <tr
                         key={entry.id}
                         className={
-                          isMe
-                            ? 'bg-blue-50/70 dark:bg-blue-950/30'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          profCls
+                            ? profCls
+                            : isMe
+                              ? 'bg-blue-50/70 dark:bg-blue-950/30'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                         }
                       >
                         <td className="py-3.5 pl-5 pr-2 font-display font-extrabold text-sm tabular-nums">
@@ -542,10 +600,10 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                               entry.rank === 1
                                 ? 'text-[#CA8A04] dark:text-[#FACC15]'
                                 : entry.rank === 2
-                                  ? 'text-slate-500 dark:text-slate-300'
+                                  ? darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-300'
                                   : entry.rank === 3
-                                    ? 'text-orange-600 dark:text-orange-400'
-                                    : 'text-slate-400'
+                                    ? 'text-orange-500 dark:text-orange-400'
+                                    : darkProf ? 'text-slate-200' : 'text-slate-400'
                             }
                           >
                             {entry.rank}
@@ -553,18 +611,29 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                         </td>
                         <td className="py-3.5 px-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <AvatarBadge avatarId={entry.avatarId} size="sm" />
+                            <FramedAvatar
+                              avatarId={entry.avatarId}
+                              photoUrl={entry.userId.startsWith('local_') ? null : avatarMap[entry.userId]}
+                              size="sm"
+                              appearance={app}
+                              adminCosmetics={adminCosmetics}
+                            />
                             <div className="min-w-0">
-                              <p className="font-bold text-sm text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                              <p
+                                className={`font-bold text-sm flex flex-wrap items-center gap-1.5 ${
+                                  darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
+                                }`}
+                              >
                                 <span className="truncate">{entry.username}</span>
+                                <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                                 <PlayerTitleBadge uid={entry.userId} />
                                 {isMe && (
-                                  <span className="text-[11px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
+                                  <span className={`text-[11px] font-extrabold ${darkProf ? 'text-yellow-300' : 'text-[#2563EB] dark:text-[#60A5FA]'}`}>
                                     (Kamu)
                                   </span>
                                 )}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              <p className={`text-[11px] tabular-nums ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
                                 {entry.durationSec ? `${entry.durationSec} dtk` : metricLabel}
                                 {period === 'local' ? ' · Lokal' : ''}
                               </p>
@@ -572,7 +641,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                           </div>
                         </td>
                         {selectedBoard.group === 'quiz' && (
-                          <td className="py-3.5 px-3 text-right text-sm font-semibold text-slate-700 dark:text-slate-200 tabular-nums hidden sm:table-cell">
+                          <td className={`py-3.5 px-3 text-right text-sm font-semibold tabular-nums hidden sm:table-cell ${darkProf ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
                             {entry.totalQuestions
                               ? `${entry.correctCount || 0}/${entry.totalQuestions}`
                               : '-'}
@@ -583,7 +652,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                             {entry.maxCombo ? `${entry.maxCombo}x` : '-'}
                           </td>
                         )}
-                        <td className="py-3.5 px-3 text-right text-xs text-slate-500 dark:text-slate-400 tabular-nums hidden sm:table-cell">
+                        <td className={`py-3.5 px-3 text-right text-xs tabular-nums hidden sm:table-cell ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
                           {entry.achievedAtMs
                             ? new Date(entry.achievedAtMs).toLocaleDateString('id-ID', {
                                 day: '2-digit',
@@ -592,7 +661,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                               })
                             : '-'}
                         </td>
-                        <td className="py-3.5 pl-3 pr-5 text-right font-display font-extrabold text-base text-[#2563EB] dark:text-[#60A5FA] tabular-nums">
+                        <td className={`py-3.5 pl-3 pr-5 text-right font-display font-extrabold text-base tabular-nums ${darkProf ? 'text-yellow-300' : 'text-[#2563EB] dark:text-[#60A5FA]'}`}>
                           {entry.bestScore.toLocaleString('id-ID')}
                         </td>
                       </tr>

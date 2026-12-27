@@ -44,9 +44,14 @@ import {
   evaluateChatMessage,
   extractRoomInviteCode,
 } from '../game/chatFilter';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { VoicePanel } from '../components/VoicePanel';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 const CHANNELS: Array<{ id: GlobalChatChannel; label: string; desc: string; Icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'general', label: 'General', desc: 'Ngobrol santai bareng pemain HAH?!', Icon: MessageSquare },
@@ -117,6 +122,10 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
 
   const visibleMessages = messages.filter((m) => !blockedIds.includes(m.senderUid));
   const avatarMap = usePlayerAvatars([
+    user?.uid,
+    ...visibleMessages.map((m) => m.senderUid),
+  ]);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances([
     user?.uid,
     ...visibleMessages.map((m) => m.senderUid),
   ]);
@@ -318,22 +327,31 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                     Belum ada pesan di #{activeChannelMeta.label}. Jadi yang pertama menyapa!
                   </div>
                 ) : (
-                  visibleMessages.map((m) => (
+                  visibleMessages.map((m) => {
+                    const senderApp = resolvePlayerAppearance({
+                      uid: m.senderUid,
+                      isMe: m.senderUid === user.uid,
+                      appearanceMap,
+                      localUserUid: user.uid,
+                    });
+                    return (
                     <div key={m.id} className="flex items-start gap-2.5 group">
                       <button
                         type="button"
                         onClick={() => onViewProfile(m.senderUid)}
                         className="cursor-pointer shrink-0"
                       >
-                        <AvatarBadge
+                        <FramedAvatar
                           avatarId={m.senderAvatar}
                           photoUrl={avatarMap[m.senderUid]}
                           size="sm"
+                          appearance={senderApp}
+                          adminCosmetics={adminCosmetics}
                         />
                       </button>
                       <div className="min-w-0 flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3.5 py-2">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             <button
                               type="button"
                               onClick={() => onViewProfile(m.senderUid)}
@@ -341,6 +359,7 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                             >
                               {m.senderName}
                             </button>
+                            <PlayerChatBadge appearance={senderApp} adminCosmetics={adminCosmetics} />
                             {m.senderRole && m.senderRole !== 'user' && (
                               <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#FACC15] text-[#111827]">
                                 {m.senderRole === 'super_admin' ? 'ADMIN' : m.senderRole === 'event_admin' ? 'EVENT' : 'MOD'}
@@ -414,7 +433,8 @@ export const CommunityPage: React.FC<CommunityPageProps> = ({
                         )}
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={bottomRef} />
               </div>

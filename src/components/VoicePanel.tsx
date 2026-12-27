@@ -18,9 +18,14 @@ import {
   subscribeVoiceParticipants,
   VoiceMeshSession,
 } from '../lib/voiceService';
-import { AvatarBadge } from './AvatarBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from './PlayerCosmeticUI';
 
 interface VoicePanelProps {
   roomId: string;
@@ -58,6 +63,7 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const avatarMap = usePlayerAvatars(participants.map((p) => p.uid));
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(participants.map((p) => p.uid));
 
   useEffect(() => {
     const unsub = subscribeVoiceParticipants(roomId, setParticipants);
@@ -168,7 +174,14 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
 
       {participants.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {participants.map((p) => (
+          {participants.map((p) => {
+            const pApp = resolvePlayerAppearance({
+              uid: p.uid,
+              isMe: p.uid === myUid,
+              appearanceMap,
+              localUserUid: myUid,
+            });
+            return (
             <div
               key={p.uid}
               className={`flex items-center gap-2 rounded-xl px-2.5 py-1.5 border ${
@@ -177,17 +190,19 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
                   : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70'
               }`}
             >
-              <AvatarBadge
+              <FramedAvatar
                 avatarId={p.avatarId}
                 photoUrl={avatarMap[p.uid]}
                 size="sm"
-                speaking={p.speaking && !p.muted}
+                appearance={pApp}
+                adminCosmetics={adminCosmetics}
               />
               <div className="text-xs leading-tight min-w-0">
                 <div className="flex items-center gap-1 flex-wrap">
                   <p className="font-bold text-slate-900 dark:text-white truncate max-w-[96px]">
                     {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
                   </p>
+                  <PlayerChatBadge appearance={pApp} adminCosmetics={adminCosmetics} />
                   <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                 </div>
                 <p className="text-[10px] text-slate-500 flex items-center gap-1">
@@ -207,7 +222,8 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
                 </p>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

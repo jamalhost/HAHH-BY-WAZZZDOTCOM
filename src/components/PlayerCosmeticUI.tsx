@@ -133,6 +133,39 @@ export const PlayerChatBadge: React.FC<{
   );
 };
 
+const DARK_PROFILE_THEME_IDS = new Set([
+  'prof_midnight',
+  'prof_carbon',
+  'prof_ruby_dark',
+  'prof_forest_dark',
+  'prof_deep_sea',
+  'prof_berry',
+  'prof_obsidian',
+  'prof_anim_cosmic',
+  'prof_anim_matrix',
+  'prof_anim_gold',
+  'prof_anim_ice',
+  'prof_anim_ocean',
+  'prof_anim_neon_violet',
+  'prof_anim_emerald_glow',
+  'prof_anim_crimson',
+  'prof_anim_royal',
+  'prof_anim_cyber_pink',
+]);
+
+export function isDarkPlayerProfileTheme(
+  appearance?: PublicAppearance | null,
+  adminCosmetics: CosmeticItem[] = []
+): boolean {
+  const id = appearance?.equipped?.profile_theme;
+  if (!id || id === 'prof_default') return false;
+  if (DARK_PROFILE_THEME_IDS.has(id)) return true;
+  const cls = getCosmeticById(id, adminCosmetics)?.previewClass || '';
+  return /\b(text-white|text-\w+-100|text-\w+-200|from-(?:slate|zinc|neutral|indigo|rose|emerald|fuchsia)-950)\b/.test(
+    cls
+  );
+}
+
 export function getPlayerProfileThemeClass(
   appearance?: PublicAppearance | null,
   adminCosmetics: CosmeticItem[] = []

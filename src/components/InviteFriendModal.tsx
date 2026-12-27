@@ -22,7 +22,13 @@ import {
   sanitizeInviteCode,
   type InvitePresetId,
 } from '../game/inviteHelper';
-import { AvatarBadge } from './AvatarBadge';
+import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from './PlayerCosmeticUI';
 
 export interface InvitableFriend {
   uid: string;
@@ -175,6 +181,13 @@ export const InviteFriendModal: React.FC<InviteFriendModalProps> = ({
         (f.username || '').toLowerCase().includes(q)
     );
   }, [friends, preselectedFriend, search]);
+
+  const friendAppearanceUids = useMemo(
+    () => (open ? filteredFriends.map((f) => f.uid) : []),
+    [open, filteredFriends]
+  );
+  const { appearanceMap, adminCosmetics } = usePublicAppearances(friendAppearanceUids);
+  const avatarMap = usePlayerAvatars(friendAppearanceUids);
 
   if (!open) return null;
 
@@ -427,6 +440,11 @@ export const InviteFriendModal: React.FC<InviteFriendModalProps> = ({
               filteredFriends.map((friend) => {
                 const isSent = Boolean(sentUids[friend.uid]);
                 const isSending = sendingUid === friend.uid;
+                const fApp = resolvePlayerAppearance({
+                  uid: friend.uid,
+                  appearanceMap,
+                  localUserUid: myUid,
+                });
                 return (
                   <div
                     key={friend.uid}
@@ -434,16 +452,23 @@ export const InviteFriendModal: React.FC<InviteFriendModalProps> = ({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="relative shrink-0">
-                        <AvatarBadge avatarId={friend.avatarId} size="sm" />
+                        <FramedAvatar
+                          avatarId={friend.avatarId}
+                          photoUrl={avatarMap[friend.uid]}
+                          size="sm"
+                          appearance={fApp}
+                          adminCosmetics={adminCosmetics}
+                        />
                         <span
-                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-800 ${
+                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-800 z-20 ${
                             friend.isOnline ? 'bg-emerald-500' : 'bg-slate-400'
                           }`}
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                          {friend.displayName}
+                        <p className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1 flex-wrap">
+                          <span className="truncate">{friend.displayName}</span>
+                          <PlayerChatBadge appearance={fApp} adminCosmetics={adminCosmetics} />
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           {friend.isOnline ? 'Online' : 'Offline'}

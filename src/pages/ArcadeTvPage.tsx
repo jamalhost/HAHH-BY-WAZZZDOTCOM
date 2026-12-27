@@ -46,9 +46,15 @@ import { XoBoardView } from '../components/arcade/XoGame';
 import { ConnectBoardView } from '../components/arcade/ConnectGame';
 import { CheckersBoardView } from '../components/arcade/CheckersGame';
 import { TvLiveExtraBoard } from '../components/arcade/TvLiveBoards';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  getTvThemeClass,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 
 interface ArcadeTvPageProps {
   broadcastId: string;
@@ -185,6 +191,14 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
     return out;
   }, [match?.players, broadcast?.livePlayers]);
   const avatarMap = usePlayerAvatars(tvPlayerUids);
+  const { appearanceMap, adminCosmetics } = usePublicAppearances([
+    broadcast?.hostUid,
+    ...tvPlayerUids,
+  ]);
+  const hostTvThemeCls = getTvThemeClass(
+    resolvePlayerAppearance({ uid: broadcast?.hostUid, appearanceMap }),
+    adminCosmetics
+  );
 
   const toggleFullscreen = async () => {
     try {
@@ -641,7 +655,9 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
-          {players.map((p, i) => (
+          {players.map((p, i) => {
+            const app = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
+            return (
             <div
               key={p.uid}
               className="rounded-2xl bg-slate-900 border border-slate-700 px-4 py-3 flex items-center justify-between gap-2"
@@ -650,7 +666,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                 <span className="font-display font-extrabold text-sm text-[#FACC15] shrink-0">
                   #{i + 1}
                 </span>
-                <AvatarBadge
+                <FramedAvatar
                   avatarId={
                     'avatarId' in p && typeof p.avatarId === 'string' && p.avatarId
                       ? p.avatarId
@@ -658,10 +674,13 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                   }
                   photoUrl={avatarMap[p.uid]}
                   size="sm"
+                  appearance={app}
+                  adminCosmetics={adminCosmetics}
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1 flex-wrap">
                     <span className="font-bold text-sm truncate">{p.displayName}</span>
+                    <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                     <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                   </div>
                 </div>
@@ -670,7 +689,8 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                 {p.score}
               </span>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -679,7 +699,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
   return (
     <div
       ref={rootRef}
-      className="min-h-screen bg-[#0B1120] text-white flex flex-col px-3 sm:px-6 py-3 sm:py-4 gap-3"
+      className={`min-h-screen ${hostTvThemeCls || 'bg-[#0B1120]'} text-white flex flex-col px-3 sm:px-6 py-3 sm:py-4 gap-3`}
     >
       {/* Top Broadcast Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#111827] border border-slate-800 px-4 py-2.5">
@@ -776,6 +796,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                 {players.map((p) => {
                   const isTurn = match?.status === 'playing' && match.turnUid === p.uid;
                   const isWinner = match?.status === 'finished' && match.winnerUid === p.uid;
+                  const app = resolvePlayerAppearance({ uid: p.uid, appearanceMap });
                   return (
                     <div
                       key={p.uid}
@@ -788,7 +809,7 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <AvatarBadge
+                        <FramedAvatar
                           avatarId={
                             'avatarId' in p && typeof p.avatarId === 'string' && p.avatarId
                               ? p.avatarId
@@ -796,12 +817,15 @@ export const ArcadeTvPage: React.FC<ArcadeTvPageProps> = ({
                           }
                           photoUrl={avatarMap[p.uid]}
                           size="sm"
+                          appearance={app}
+                          adminCosmetics={adminCosmetics}
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="font-bold text-sm truncate">
                               {p.displayName}
                             </p>
+                            <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                             <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                             {isTurn && <span className="text-[10px] text-[#FACC15]">● Giliran</span>}
                             {isWinner && <span className="text-[10px] text-emerald-400">★ Menang</span>}

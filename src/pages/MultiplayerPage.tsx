@@ -62,7 +62,6 @@ import {
   submitRoomAnswer,
   togglePlayerReady,
 } from '../lib/multiplayerService';
-import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 import { isSafeHttpsAvatarUrl, usePlayerAvatars } from '../hooks/usePlayerAvatars';

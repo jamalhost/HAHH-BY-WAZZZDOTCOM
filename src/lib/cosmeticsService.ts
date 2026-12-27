@@ -186,6 +186,7 @@ export interface PublicAppearance {
 }
 
 const appearanceCache = new Map<string, { data: PublicAppearance | null; fetchedAt: number }>();
+const inFlightAppearances = new Map<string, Promise<PublicAppearance | null>>();
 const APPEARANCE_TTL_MS = 60_000;
 
 export async function syncPublicAppearanceToCloud(
@@ -231,18 +232,29 @@ export async function fetchPublicAppearancesMap(
 
   await Promise.all(
     toFetch.map(async (uid) => {
-      try {
-        const snap = await getDoc(doc(db, 'public_appearance', uid));
-        if (snap.exists()) {
-          const data = snap.data() as PublicAppearance;
-          appearanceCache.set(uid, { data, fetchedAt: Date.now() });
-          out[uid] = data;
-        } else {
-          appearanceCache.set(uid, { data: null, fetchedAt: Date.now() });
-        }
-      } catch {
-        // leave uncached on transient failure
+      let pending = inFlightAppearances.get(uid);
+      if (!pending) {
+        pending = (async () => {
+          try {
+            const snap = await getDoc(doc(db, 'public_appearance', uid));
+            if (snap.exists()) {
+              const data = snap.data() as PublicAppearance;
+              appearanceCache.set(uid, { data, fetchedAt: Date.now() });
+              return data;
+            }
+            appearanceCache.set(uid, { data: null, fetchedAt: Date.now() });
+            return null;
+          } catch {
+            // leave uncached on transient failure
+            return null;
+          } finally {
+            inFlightAppearances.delete(uid);
+          }
+        })();
+        inFlightAppearances.set(uid, pending);
       }
+      const data = await pending;
+      if (data) out[uid] = data;
     })
   );
 
