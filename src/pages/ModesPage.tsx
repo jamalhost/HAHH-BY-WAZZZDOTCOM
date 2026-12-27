@@ -2,14 +2,20 @@ import React, { useMemo, useState } from 'react';
 import {
   BellRing,
   BookOpen,
+  Brain,
   Calendar,
+  Coins,
   Compass,
   Globe,
   Heart,
+  Map as MapIcon,
+  PenLine,
   Play,
   Search,
+  Shield,
   Shuffle,
   Skull,
+  Smile,
   Sparkles,
   Swords,
   Timer,
@@ -19,7 +25,7 @@ import {
   Wifi,
   Zap,
 } from 'lucide-react';
-import { CategoryId, Difficulty, MultiplayerMode, PlayerProgress, SoloPlayMode } from '../types';
+import { CategoryId, Difficulty, MultiplayerMode, PageRoute, PlayerProgress, SoloPlayMode } from '../types';
 import { CATEGORY_META } from '../game/engine';
 
 interface ModesPageProps {
@@ -36,6 +42,7 @@ interface ModesPageProps {
   onOpenMultiplayer: (mode: MultiplayerMode) => void;
   onOpenFamily?: () => void;
   onOpenWatch?: () => void;
+  onNavigate?: (route: PageRoute) => void;
 }
 
 const ALL_CATEGORY_LIST = Object.values(CATEGORY_META).sort(
@@ -65,6 +72,7 @@ export const ModesPage: React.FC<ModesPageProps> = ({
   onOpenMultiplayer,
   onOpenFamily,
   onOpenWatch,
+  onNavigate,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'semua'>('semua');
   const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty | 'semua'>('semua');
@@ -571,6 +579,116 @@ export const ModesPage: React.FC<ModesPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Additive Upgrades: Exploration, Smart Review, Visual Quiz, Shop, Squads & Creator */}
+      {onNavigate && (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#FACC15]" />
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Eksplorasi, Belajar & Komunitas
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigate('smart_review')}
+              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-[#A855F7] transition cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#A855F7] text-white inline-flex items-center justify-center">
+                <Brain className="w-5 h-5" />
+              </div>
+              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                Latihan Cerdas (Review Salah)
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Ulangi otomatis soal yang pernah salah dengan metode spaced repetition & fokus kategori lemah.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('nusantara')}
+              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-rose-500 transition cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-rose-600 text-white inline-flex items-center justify-center">
+                <MapIcon className="w-5 h-5" />
+              </div>
+              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                Atlas Nusantara (38 Provinsi)
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Jelajahi & ikuti kuis ibu kota, makanan khas, rumah adat, dan lagu daerah seluruh Indonesia.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('media_quiz')}
+              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-[#2563EB] transition cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#2563EB] text-[#FACC15] inline-flex items-center justify-center">
+                <Smile className="w-5 h-5" />
+              </div>
+              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                Tebak Emoji, Siluet & Audio
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Mode visual SVG tajam, teka-teki emoji, dan tebak melodi synth Web Audio 100% offline.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-[#FACC15] transition cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#FACC15] text-[#111827] border border-[#111827] inline-flex items-center justify-center">
+                <Coins className="w-5 h-5" />
+              </div>
+              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                Toko Koin & Kosmetik
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Non-pay-to-win! Tukar koin bermain untuk bingkai avatar, tema TV, tema profil & badge chat.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('squads')}
+              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-emerald-500 transition cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
+                <Shield className="w-5 h-5" />
+              </div>
+              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                Klan / Squad Keluarga
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Buat atau gabung tim pakai kode 6 karakter, ngobrol di chat squad, dan naikkan peringkat.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('creator')}
+              className="text-left rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-5 space-y-2 hah-card-shadow-soft hover:border-[#FF5C8A] transition cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#FF5C8A] text-white inline-flex items-center justify-center">
+                <PenLine className="w-5 h-5" />
+              </div>
+              <h3 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+                Kirim Soal Komunitas
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Kirim soal kreasimu (termasuk rumus opsional) untuk dimoderasi admin & raih badge Kontributor.
+              </p>
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 };

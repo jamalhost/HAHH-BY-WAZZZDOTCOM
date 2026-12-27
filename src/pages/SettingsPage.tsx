@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  Eye,
   Film,
   Globe,
   HelpCircle,
+  LayoutGrid,
   Moon,
   Music,
   RefreshCw,
@@ -11,6 +13,8 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Tv,
+  Type,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -215,6 +219,149 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             }`}
           >
             {settings.dailyReminder ? 'Aktif' : 'Nonaktif'}
+          </button>
+        </div>
+      </section>
+
+      {/* Tampilan Klasik vs Modern, Mode TV Rapi & Aksesibilitas */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 hah-card-shadow-soft">
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <LayoutGrid className="w-5 h-5 text-[#2563EB]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Gaya Tampilan UI</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Pilih <strong>Klasik</strong> (bawaan seperti sekarang) atau <strong>Modern</strong> (lembut & glassmorphic).
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 shrink-0">
+            <button
+              type="button"
+              data-testid="ui-style-classic"
+              onClick={() => onUpdateSettings({ uiStyle: 'classic' })}
+              className={`rounded-lg px-3.5 py-2 text-xs font-extrabold cursor-pointer transition ${
+                (settings.uiStyle ?? 'classic') === 'classic'
+                  ? 'bg-[#111827] text-[#FACC15] shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Klasik
+            </button>
+            <button
+              type="button"
+              data-testid="ui-style-modern"
+              onClick={() => onUpdateSettings({ uiStyle: 'modern' })}
+              className={`rounded-lg px-3.5 py-2 text-xs font-extrabold cursor-pointer transition ${
+                settings.uiStyle === 'modern'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Modern
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Tv className="w-5 h-5 text-[#FACC15]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Tampilan Mode TV Rapi</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Layar lebar 16:9 bebas gangguan, sembunyikan footer, dan fokus remote kuning jelas.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="tv-layout-toggle"
+            onClick={() => onUpdateSettings({ tvLayout: !settings.tvLayout })}
+            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+              settings.tvLayout
+                ? 'bg-[#FACC15] text-[#111827] border-2 border-[#111827]'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {settings.tvLayout ? 'Aktif' : 'Nonaktif'}
+          </button>
+        </div>
+
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Type className="w-5 h-5 text-[#A855F7]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Ukuran Teks</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Sesuaikan kenyamanan baca di HP, laptop, atau Smart TV.
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 shrink-0">
+            {([
+              { id: 'normal', label: 'Normal' },
+              { id: 'large', label: 'Besar' },
+              { id: 'tv', label: 'TV' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onUpdateSettings({ textScale: opt.id })}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                  (settings.textScale ?? 'normal') === opt.id
+                    ? 'bg-[#A855F7] text-white'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Eye className="w-5 h-5 text-emerald-600" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Kontras Tinggi & Ramah Mata</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Mempertegas batas tombol dan keterbacaan teks.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ highContrast: !settings.highContrast })}
+            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+              settings.highContrast
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {settings.highContrast ? 'Aktif' : 'Normal'}
+          </button>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Sparkles className="w-5 h-5 text-[#FF5C8A]" />
+            <div>
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Kurangi Animasi (Reduced Motion)</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Hentikan transisi berlebih untuk kenyamanan mata.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ reducedMotion: !settings.reducedMotion })}
+            className={`rounded-xl text-xs font-bold px-4 py-2.5 cursor-pointer whitespace-nowrap ${
+              settings.reducedMotion
+                ? 'bg-[#FF5C8A] text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {settings.reducedMotion ? 'Aktif' : 'Normal'}
           </button>
         </div>
       </section>

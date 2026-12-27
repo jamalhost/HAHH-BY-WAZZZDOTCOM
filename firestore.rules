@@ -1446,5 +1446,110 @@ service cloud.firestore {
       allow create, update: if isValidId(docId) && adminRole() in ['super_admin', 'admin', 'content_manager'];
       allow delete: if isValidId(docId) && isSuperAdmin();
     }
+
+    // 58. Squads / Klan Keluarga & Teman
+    match /squads/{squadId} {
+      allow get: if isValidRoomCode(squadId) && isSignedIn();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.isPublic == true);
+      allow create: if isValidRoomCode(squadId) && isVerifiedUser()
+        && incoming().code == squadId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 40
+        && incoming().description is string && incoming().description.size() <= 160
+        && incoming().ownerName is string && incoming().ownerName.size() >= 1 && incoming().ownerName.size() <= 32
+        && incoming().memberCount is int && incoming().memberCount == 1
+        && incoming().totalScore is int && incoming().totalScore == 0
+        && incoming().isPublic is bool
+        && incoming().createdAtMs is int
+        && incoming().updatedAtMs is int
+        && incoming().updatedAt == request.time;
+      allow update: if isValidRoomCode(squadId) && isVerifiedUser()
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().code == existing().code
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (existing().ownerUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'isPublic', 'memberCount', 'totalScore', 'updatedAtMs', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalScore', 'updatedAtMs', 'updatedAt'])
+              && incoming().memberCount is int && incoming().memberCount >= 0 && incoming().memberCount <= 200
+              && incoming().totalScore is int && incoming().totalScore >= existing().totalScore)
+        );
+      allow delete: if isValidRoomCode(squadId) && (isSuperAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+
+      match /members/{memberUid} {
+        allow get, list: if isValidRoomCode(squadId) && isSignedIn()
+          && exists(/databases/$(database)/documents/squads/$(squadId));
+        allow create: if isValidRoomCode(squadId) && isValidId(memberUid) && isVerifiedUser() && isOwner(memberUid)
+          && exists(/databases/$(database)/documents/squads/$(squadId))
+          && incoming().uid == memberUid
+          && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 32
+          && incoming().avatarId is string && incoming().avatarId.size() >= 1 && incoming().avatarId.size() <= 24
+          && incoming().role in ['owner', 'member']
+          && incoming().contributedScore is int && incoming().contributedScore == 0
+          && incoming().joinedAtMs is int;
+        allow update: if isValidRoomCode(squadId) && isValidId(memberUid) && isVerifiedUser() && isOwner(memberUid)
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarId', 'contributedScore']);
+        allow delete: if isValidRoomCode(squadId) && isValidId(memberUid)
+          && (isOwner(memberUid) || isAdmin());
+      }
+
+      match /messages/{msgId} {
+        allow get, list: if isValidRoomCode(squadId) && isSignedIn()
+          && exists(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid));
+        allow create: if isValidRoomCode(squadId) && isValidId(msgId) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid))
+          && incoming().senderUid == request.auth.uid
+          && incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 32
+          && incoming().senderAvatar is string && incoming().senderAvatar.size() >= 1 && incoming().senderAvatar.size() <= 24
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 300
+          && incoming().createdAtMs is int;
+        allow update: if false;
+        allow delete: if isValidRoomCode(squadId) && isValidId(msgId)
+          && (isModerator() || (isVerifiedUser() && existing().senderUid == request.auth.uid));
+      }
+    }
+
+    // 59. Community Question Submissions & Admin Moderation
+    match /community_questions/{itemId} {
+      allow get: if isValidId(itemId) && (isAdmin() || (isVerifiedUser() && resource.data.authorUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.authorUid == request.auth.uid);
+      allow create: if isValidId(itemId) && isVerifiedUser()
+        && incoming().authorUid == request.auth.uid
+        && incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 32
+        && incoming().question is string && incoming().question.size() >= 10 && incoming().question.size() <= 320
+        && incoming().options is list && incoming().options.size() == 4
+        && incoming().options[0] is string && incoming().options[0].size() >= 1 && incoming().options[0].size() <= 140
+        && incoming().correctIndex is int && incoming().correctIndex >= 0 && incoming().correctIndex <= 3
+        && incoming().explanation is string && incoming().explanation.size() >= 5 && incoming().explanation.size() <= 360
+        && isValidCategory(incoming().category)
+        && isValidDifficulty(incoming().difficulty)
+        && incoming().formula is string && incoming().formula.size() <= 140
+        && incoming().status == 'pending'
+        && incoming().moderatorNote == ''
+        && incoming().createdAtMs is int
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && isAdmin()
+        && incoming().authorUid == existing().authorUid
+        && incoming().status in ['pending', 'approved', 'rejected']
+        && incoming().moderatorNote is string && incoming().moderatorNote.size() <= 200
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'moderatorNote', 'reviewedAtMs', 'updatedAt']);
+      allow delete: if isValidId(itemId) && isSuperAdmin();
+    }
+
+    // 60. Optional Cloud Sync for User Cosmetics Wallet
+    match /user_cosmetics/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 1000000
+        && incoming().ownedIds is list && incoming().ownedIds.size() <= 60
+        && incoming().equipped is map
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
   }
 }

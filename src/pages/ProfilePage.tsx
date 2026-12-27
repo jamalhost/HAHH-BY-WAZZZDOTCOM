@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Award, Bookmark, Calendar, Check, Copy, Globe, Lock, LogIn, LogOut, MessageCircle, Save, Shield, Trash2, TrendingUp, Trophy, Users } from 'lucide-react';
+import { Award, Bookmark, Calendar, Check, Coins, Copy, Globe, Lock, LogIn, LogOut, MessageCircle, Save, Shield, Trash2, TrendingUp, Trophy, Users } from 'lucide-react';
 import { PageRoute, PlayerProgress, SoloPlayMode } from '../types';
 import {
   ExtendedUserProfile,
@@ -20,6 +20,8 @@ import {
 import { ACHIEVEMENTS, AVATAR_OPTIONS, computeLevelFromXp } from '../game/engine';
 import { validateBio, validateExternalUrl, validateUsername } from '../game/socialValidation';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
+import { ProfileDeepStats } from '../components/ProfileDeepStats';
+import { getCosmeticById, loadCosmeticWallet } from '../game/upgradeStore';
 import {
   createDefaultExtendedProfile,
   deleteMyAccountRecords,
@@ -140,33 +142,39 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     }
   };
 
+  const wallet = useMemo(() => loadCosmeticWallet(), []);
+  const equippedFrame = getCosmeticById(wallet.equipped.frame);
+  const equippedTheme = getCosmeticById(wallet.equipped.profile_theme);
+
   return (
     <div className="space-y-6">
       {/* Header Identity Card */}
-      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            <AvatarBadge avatarId={progress.avatarId} photoUrl={photoUrl} size="xl" online={Boolean(user)} />
-            <div>
+      <section className={`rounded-3xl border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft ${equippedTheme?.previewClass || 'bg-white dark:bg-slate-900'}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="flex items-center gap-4 shrink-0">
+            <div className={`rounded-2xl p-0.5 shrink-0 ${equippedFrame?.previewClass || ''}`}>
+              <AvatarBadge avatarId={progress.avatarId} photoUrl={photoUrl} size="xl" online={Boolean(user)} />
+            </div>
+            <div className="min-w-0">
               <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                 {user ? 'Akun Google Terhubung' : 'Mode Tamu (Lokal)'}
               </p>
-              <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+              <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white flex flex-wrap items-center gap-2 whitespace-nowrap">
                 <span>{progress.displayName}</span>
                 <PlayerTitleBadge uid={user?.uid} />
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap">
                 Level {levelInfo.level} · {levelInfo.title}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg text-slate-800 dark:text-slate-200">
+              <div className="mt-2 flex items-center gap-1.5 flex-nowrap">
+                <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg text-slate-800 dark:text-slate-200 whitespace-nowrap">
                   Kode: {progress.friendCode}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyCode}
                   aria-label="Salin kode teman"
-                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
@@ -174,7 +182,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center lg:justify-end gap-2">
             <button
               type="button"
               onClick={() => onNavigate('profile_settings')}
@@ -220,6 +228,22 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               <Trophy className="w-4 h-4" />
               Turnamen
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              <Coins className="w-4 h-4" />
+              Toko ({wallet.coins})
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('squads')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3.5 py-2.5 cursor-pointer"
+            >
+              <Shield className="w-4 h-4" />
+              Squad
             </button>
             {isAdmin && (
               <button
@@ -299,6 +323,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </p>
         </div>
       </section>
+
+      {/* Deep Category Stats & Smart Review Shortcut */}
+      <ProfileDeepStats
+        progress={progress}
+        onOpenSmartReview={() => onNavigate('smart_review')}
+      />
 
       {/* Playroom Stats Card */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">

@@ -14,6 +14,11 @@ export interface AppSettings {
   vibrationEnabled: boolean;
   language: 'id' | 'en';
   dailyReminder: boolean;
+  uiStyle?: 'classic' | 'modern';
+  tvLayout?: boolean;
+  textScale?: 'normal' | 'large' | 'tv';
+  highContrast?: boolean;
+  reducedMotion?: boolean;
 }
 
 export interface LocalScoreRow {
@@ -126,6 +131,11 @@ export function loadSettings(): AppSettings {
     vibrationEnabled: true,
     language: 'id',
     dailyReminder: false,
+    uiStyle: 'classic',
+    tvLayout: false,
+    textScale: 'normal',
+    highContrast: false,
+    reducedMotion: false,
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -154,6 +164,11 @@ export function loadSettings(): AppSettings {
         typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : true,
       language: parsed.language === 'en' ? 'en' : 'id',
       dailyReminder: Boolean(parsed.dailyReminder),
+      uiStyle: parsed.uiStyle === 'modern' ? 'modern' : 'classic',
+      tvLayout: Boolean(parsed.tvLayout),
+      textScale: parsed.textScale === 'large' || parsed.textScale === 'tv' ? parsed.textScale : 'normal',
+      highContrast: Boolean(parsed.highContrast),
+      reducedMotion: Boolean(parsed.reducedMotion),
     };
   } catch {
     return defaults;
@@ -178,6 +193,17 @@ export function applyThemeToDom(theme: 'light' | 'dark'): void {
   } else {
     root.classList.remove('dark');
   }
+}
+
+export function applyDisplayPrefsToDom(settings: AppSettings): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.dataset.uiStyle = settings.uiStyle === 'modern' ? 'modern' : 'classic';
+  root.dataset.tvLayout = settings.tvLayout ? 'clean' : 'off';
+  root.dataset.textScale =
+    settings.textScale === 'large' || settings.textScale === 'tv' ? settings.textScale : 'normal';
+  root.dataset.contrast = settings.highContrast ? 'high' : 'normal';
+  root.dataset.reducedMotion = settings.reducedMotion ? 'true' : 'false';
 }
 
 export function loadLocalLeaderboard(): LocalScoreRow[] {

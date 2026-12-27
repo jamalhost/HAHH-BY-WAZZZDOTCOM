@@ -47,7 +47,8 @@ import { AdminLeaderboardPanel } from '../components/AdminLeaderboardPanel';
 import { AdminPlayroomPanel } from '../playroom/components/AdminPlayroomPanel';
 import { AdminControlCenterPanel } from '../components/AdminControlCenterPanel';
 import { AdminEcosystemPanel } from '../components/AdminEcosystemPanel';
-import { Gamepad2, Layers, MessageSquare, Mic, Flame, Tv } from 'lucide-react';
+import { AdminCommunityModerationPanel } from '../components/AdminCommunityModerationPanel';
+import { Gamepad2, Layers, MessageSquare, Mic, Flame, PenLine, Tv } from 'lucide-react';
 import { WORLD_CONTINENTS } from '../data/worldCountries';
 import { ACHIEVEMENTS, CATEGORY_META, getTodayKey, maxTheoreticalScore } from '../game/engine';
 import type { FullWebsiteStats } from '../game/adminStats';
@@ -117,6 +118,7 @@ type AdminTab =
   | 'playroom'
   | 'controls'
   | 'ecosystem'
+  | 'community_questions'
   | SocialAdminTab;
 
 const EMPTY_FORM: Question = {
@@ -634,6 +636,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     { id: 'overview', label: 'Ringkasan', Icon: BarChart3 },
     { id: 'controls', label: 'Kontrol & Moderasi', Icon: Lock },
     { id: 'ecosystem', label: 'Inbox, CMS & Roles', Icon: Layers },
+    { id: 'community_questions', label: 'Soal Komunitas', Icon: PenLine },
     { id: 'playroom', label: 'Playroom', Icon: Tv },
     { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'events', label: 'Admin Abuse', Icon: Flame },
@@ -1631,6 +1634,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           currentAdminRole={adminRole}
           isSuperAdmin={adminRole === 'super_admin'}
           onNotice={setNotice}
+        />
+      )}
+      {tab === 'community_questions' && (
+        <AdminCommunityModerationPanel
+          adminUid={user.uid}
+          onApprovedRefresh={onRefreshRemoteData}
         />
       )}
 

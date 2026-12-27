@@ -50,7 +50,13 @@ export type PageRoute =
   | 'inbox'
   | 'profile_public'
   | 'profile_settings'
-  | 'arcade_join';
+  | 'arcade_join'
+  | 'shop'
+  | 'smart_review'
+  | 'nusantara'
+  | 'media_quiz'
+  | 'squads'
+  | 'creator';
 
 export type WorldContinent =
   | 'Asia'

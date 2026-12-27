@@ -5,8 +5,10 @@ import {
   Inbox,
   Moon,
   Play,
+  Search,
   Settings,
   Sun,
+  Tv,
   User,
   Volume2,
   VolumeX,
@@ -22,6 +24,9 @@ interface AppShellProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   unreadInboxCount?: number;
+  onOpenSearch?: () => void;
+  tvLayout?: boolean;
+  onToggleTvLayout?: () => void;
   children: React.ReactNode;
 }
 
@@ -50,6 +55,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   soundEnabled,
   onToggleSound,
   unreadInboxCount = 0,
+  onOpenSearch,
+  tvLayout = false,
+  onToggleTvLayout,
   children,
 }) => {
   const isPlaying =
@@ -120,7 +128,33 @@ export const AppShell: React.FC<AppShellProps> = ({
           </nav>
 
           {/* Zone 3: Compact right action */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {onOpenSearch && (
+              <button
+                type="button"
+                onClick={onOpenSearch}
+                aria-label="Cari cepat (Ctrl+K)"
+                title="Cari cepat (Ctrl+K)"
+                className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Search className="w-5 h-5" />
+              </button>
+            )}
+            {onToggleTvLayout && (
+              <button
+                type="button"
+                onClick={onToggleTvLayout}
+                aria-label={tvLayout ? 'Keluar Mode TV Rapi' : 'Aktifkan Mode TV Rapi'}
+                title={tvLayout ? 'Keluar Mode TV Rapi' : 'Mode TV Rapi'}
+                className={`hidden sm:inline-flex w-10 h-10 items-center justify-center rounded-xl cursor-pointer transition-colors ${
+                  tvLayout
+                    ? 'bg-[#FACC15] text-[#111827] border-2 border-[#111827]'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Tv className="w-5 h-5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleSound}
@@ -298,6 +332,17 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </div>
       </nav>
+
+      {tvLayout && onToggleTvLayout && (
+        <button
+          type="button"
+          onClick={onToggleTvLayout}
+          className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-2 rounded-2xl bg-[#111827] text-[#FACC15] border-2 border-[#FACC15] px-4 py-2.5 text-xs font-extrabold shadow-xl cursor-pointer hover:scale-105 transition-transform"
+        >
+          <Tv className="w-4 h-4" />
+          Keluar Mode TV Rapi
+        </button>
+      )}
 
       <OfflineIndicator />
     </div>

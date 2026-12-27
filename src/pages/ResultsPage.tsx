@@ -8,12 +8,14 @@ import {
   Copy,
   RotateCcw,
   Share2,
+  Smartphone,
   Trophy,
   XCircle,
 } from 'lucide-react';
 import { GameSessionSummary, PageRoute, Question } from '../types';
 import { ACHIEVEMENTS, computeLevelFromXp, getScoreReactionCopy } from '../game/engine';
 import { ShareScoreModal } from '../components/ShareScoreModal';
+import { StoryCardModal } from '../components/StoryCardModal';
 import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 
 interface ResultsPageProps {
@@ -45,6 +47,7 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
   onNavigate,
 }) => {
   const [shareOpen, setShareOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const reaction = getScoreReactionCopy(summary.accuracy, summary.mode);
@@ -150,6 +153,14 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
             >
               <Share2 className="w-4 h-4" />
               Gambar Skor
+            </button>
+            <button
+              type="button"
+              onClick={() => setStoryOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#A855F7] text-white font-bold text-sm px-5 py-3.5 border-2 border-[#111827] hah-card-shadow-purple hah-btn-press cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4" />
+              Story 9:16
             </button>
             <button
               type="button"
@@ -262,6 +273,14 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
       <ShareScoreModal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
+        summary={summary}
+        playerName={playerName}
+        level={levelInfo.level}
+      />
+
+      <StoryCardModal
+        open={storyOpen}
+        onClose={() => setStoryOpen(false)}
         summary={summary}
         playerName={playerName}
         level={levelInfo.level}

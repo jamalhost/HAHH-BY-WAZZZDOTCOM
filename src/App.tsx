@@ -28,6 +28,7 @@ import {
 import { buildWorldChallengeQuestions } from './game/world';
 import {
   addLocalLeaderboardRow,
+  applyDisplayPrefsToDom,
   applyThemeToDom,
   AppSettings,
   clearProgress,
@@ -38,6 +39,16 @@ import {
   saveProgress,
   saveSettings,
 } from './game/storage';
+import {
+  applyAnswersToSmartReview,
+  calculateCoinsEarned,
+  CosmeticWallet,
+  loadCosmeticWallet,
+  loadSmartReview,
+  saveCosmeticWallet,
+  saveSmartReview,
+  SmartReviewState,
+} from './game/upgradeStore';
 import { playClickSound, playFinishSound, setBackgroundMusic } from './game/sound';
 import { auth, googleProvider, testConnection } from './lib/firebase';
 import {
@@ -96,6 +107,7 @@ import { TutorialModal } from './components/TutorialModal';
 import { OpeningVideoModal } from './components/OpeningVideoModal';
 import { IncomingCallModal } from './components/IncomingCallModal';
 import { VoicePanel } from './components/VoicePanel';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { getAutoplayIntroPreference } from './game/openingTimeline';
 import { HomePage } from './pages/HomePage';
 import { ModesPage } from './pages/ModesPage';
@@ -183,6 +195,24 @@ const PublicProfilePage = React.lazy(() =>
 const ArcadeJoinPage = React.lazy(() =>
   import('./pages/ArcadeJoinPage').then((m) => ({ default: m.ArcadeJoinPage }))
 );
+const CosmeticShopPage = React.lazy(() =>
+  import('./pages/CosmeticShopPage').then((m) => ({ default: m.CosmeticShopPage }))
+);
+const SmartReviewPage = React.lazy(() =>
+  import('./pages/SmartReviewPage').then((m) => ({ default: m.SmartReviewPage }))
+);
+const AtlasNusantaraPage = React.lazy(() =>
+  import('./pages/AtlasNusantaraPage').then((m) => ({ default: m.AtlasNusantaraPage }))
+);
+const MediaQuizPage = React.lazy(() =>
+  import('./pages/MediaQuizPage').then((m) => ({ default: m.MediaQuizPage }))
+);
+const SquadsPage = React.lazy(() =>
+  import('./pages/SquadsPage').then((m) => ({ default: m.SquadsPage }))
+);
+const CreatorQuestionsPage = React.lazy(() =>
+  import('./pages/CreatorQuestionsPage').then((m) => ({ default: m.CreatorQuestionsPage }))
+);
 
 const ROUTE_TO_PATH: Partial<Record<PageRoute, string>> = {
   home: '/',
@@ -204,6 +234,12 @@ const ROUTE_TO_PATH: Partial<Record<PageRoute, string>> = {
   arcade_join: '/arcade/join',
   playroom: '/playroom',
   family: '/family',
+  shop: '/shop',
+  smart_review: '/review',
+  nusantara: '/nusantara',
+  media_quiz: '/media-quiz',
+  squads: '/squads',
+  creator: '/creator',
 };
 
 const RouteFallback: React.FC = () => (
@@ -265,6 +301,9 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [wallet, setWallet] = useState<CosmeticWallet>(() => loadCosmeticWallet());
+  const [smartReview, setSmartReview] = useState<SmartReviewState>(() => loadSmartReview());
 
   // Admin Control Center live state (locks, bans, mutes, titles)
   const [controlSettings, setControlSettings] = useState<AdminControlSettingsDoc>(
@@ -307,12 +346,38 @@ export default function App() {
     });
   }, []);
 
-  // Apply theme, persist settings, and sync background music
+  // Apply theme, display prefs (Classic/Modern, TV Rapi, A11y), persist settings, and sync background music
   useEffect(() => {
     applyThemeToDom(settings.theme);
+    applyDisplayPrefsToDom(settings);
     saveSettings(settings);
     setBackgroundMusic(settings.musicEnabled);
   }, [settings]);
+
+  // Global Ctrl+K / Cmd+K quick search shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleAwardCoins = useCallback(
+    (coins: number, label?: string) => {
+      if (coins <= 0) return;
+      setWallet((prev) => {
+        const next: CosmeticWallet = { ...prev, coins: prev.coins + Math.floor(coins) };
+        saveCosmeticWallet(next);
+        return next;
+      });
+      if (label) showToast(label);
+    },
+    [showToast]
+  );
 
   // Combine offline local bank + remote Firestore active questions (deduped by id)
   const allQuestions = useMemo(() => {
@@ -796,6 +861,30 @@ export default function App() {
       setRoute('help');
       return true;
     }
+    if (/^\/shop\/?$/i.test(path)) {
+      setRoute('shop');
+      return true;
+    }
+    if (/^\/review\/?$/i.test(path)) {
+      setRoute('smart_review');
+      return true;
+    }
+    if (/^\/nusantara\/?$/i.test(path)) {
+      setRoute('nusantara');
+      return true;
+    }
+    if (/^\/media-quiz\/?$/i.test(path)) {
+      setRoute('media_quiz');
+      return true;
+    }
+    if (/^\/squads\/?$/i.test(path)) {
+      setRoute('squads');
+      return true;
+    }
+    if (/^\/creator\/?$/i.test(path)) {
+      setRoute('creator');
+      return true;
+    }
     const mpMatch = path.match(/^\/multiplayer(?:\/(duel|party))?\/?$/i);
     if (mpMatch) {
       const modeParam = (mpMatch[1] || params.get('mode') || '').toLowerCase();
@@ -1197,6 +1286,19 @@ export default function App() {
         syncUserAccountDocs(nextProgress).catch(() => {});
       }
 
+      // Record wrong answers for Smart Review & award cosmetic coins purely from gameplay
+      setSmartReview((prev) => {
+        const next = applyAnswersToSmartReview(prev, answers);
+        saveSmartReview(next);
+        return next;
+      });
+      const earnedCoins = calculateCoinsEarned(correctCount, totalQuestions, isNewBest);
+      setWallet((prev) => {
+        const next = { ...prev, coins: prev.coins + earnedCoins };
+        saveCosmeticWallet(next);
+        return next;
+      });
+
       playFinishSound(settings.soundEnabled, isNewBest);
       setLastQuestions(activeSession.questions);
       setLastSummary(summary);
@@ -1428,6 +1530,11 @@ export default function App() {
           }))
         }
         unreadInboxCount={user ? countUnreadInbox(inboxItems, user.uid, chatUnreadCount) : 0}
+        onOpenSearch={() => setSearchOpen(true)}
+        tvLayout={Boolean(settings.tvLayout)}
+        onToggleTvLayout={() =>
+          setSettings((prev) => ({ ...prev, tvLayout: !prev.tvLayout }))
+        }
       >
         {remoteSettings?.maintenanceMode && route !== 'admin' && (
           <div className="mb-6 rounded-2xl bg-amber-100 dark:bg-amber-950/60 border-2 border-amber-500 p-4 text-sm font-semibold text-amber-900 dark:text-amber-200">
@@ -1480,6 +1587,7 @@ export default function App() {
             onOpenMultiplayer={handleOpenMultiplayer}
             onOpenFamily={() => openFamily('')}
             onOpenWatch={() => openWatch('')}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -1972,11 +2080,82 @@ export default function App() {
             onViewProfile={(uid) => setProfileModalUid(uid)}
           />
         )}
+
+        {route === 'shop' && (
+          <CosmeticShopPage
+            wallet={wallet}
+            displayName={progress.displayName}
+            avatarId={progress.avatarId}
+            onWalletChange={setWallet}
+            onBack={() => handleNavigate('modes')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'smart_review' && (
+          <SmartReviewPage
+            allQuestions={allQuestions}
+            reviewState={smartReview}
+            onStartReviewSession={(qs) =>
+              startGame('practice', 'semua', 'semua', {
+                count: Math.min(30, Math.max(5, qs.length)) as 5 | 10 | 15 | 20 | 30,
+                untimed: true,
+                customQuestions: qs,
+              })
+            }
+            onStartCategoryPractice={(cat) =>
+              startGame('practice', cat, 'semua', { count: 10, untimed: true })
+            }
+            onBack={() => handleNavigate('modes')}
+          />
+        )}
+
+        {route === 'nusantara' && (
+          <AtlasNusantaraPage
+            onBack={() => handleNavigate('modes')}
+            onAwardCoins={handleAwardCoins}
+          />
+        )}
+
+        {route === 'media_quiz' && (
+          <MediaQuizPage
+            onBack={() => handleNavigate('modes')}
+            onAwardCoins={handleAwardCoins}
+          />
+        )}
+
+        {route === 'squads' && (
+          <SquadsPage
+            user={user}
+            displayName={progress.displayName}
+            avatarId={progress.avatarId}
+            onSignIn={handleSignIn}
+            onBack={() => handleNavigate('friends')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {route === 'creator' && (
+          <CreatorQuestionsPage
+            user={user}
+            displayName={progress.displayName}
+            onSignIn={handleSignIn}
+            onBack={() => handleNavigate('modes')}
+            onShowToast={showToast}
+          />
+        )}
         </React.Suspense>
       </AppShell>
       )}
 
       <TutorialModal open={tutorialOpen} onClose={handleCloseTutorial} />
+
+      <GlobalSearchModal
+        open={searchOpen}
+        questions={allQuestions}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={handleNavigate}
+      />
 
       <OpeningVideoModal
         open={openingOpen}
