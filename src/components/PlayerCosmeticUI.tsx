@@ -1,0 +1,152 @@
+import React, { useEffect, useState } from 'react';
+import { AvatarBadge } from './AvatarBadge';
+import {
+  CosmeticItem,
+  CUSTOM_BADGE_ID,
+  getCosmeticById,
+  getCustomBadgeAnimClass,
+  loadCosmeticWallet,
+} from '../game/upgradeStore';
+import {
+  fetchPublicAppearancesMap,
+  PublicAppearance,
+  subscribeCustomCosmetics,
+} from '../lib/cosmeticsService';
+
+/**
+ * Fetches public cosmetic appearance (frame, tv_theme, profile_theme, chat_badge, customBadge)
+ * for all unique UIDs inside a room via cached one-time getDoc calls (zero per-player listeners).
+ */
+export function usePublicAppearances(uids: Array<string | undefined | null>): {
+  appearanceMap: Record<string, PublicAppearance>;
+  adminCosmetics: CosmeticItem[];
+} {
+  const [appearanceMap, setAppearanceMap] = useState<Record<string, PublicAppearance>>({});
+  const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
+
+  const key = Array.from(new Set(uids.filter((u): u is string => Boolean(u)))).sort().join('|');
+
+  useEffect(() => {
+    const unsub = subscribeCustomCosmetics(setAdminCosmetics);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!key) return;
+    let active = true;
+    const list = key.split('|');
+    fetchPublicAppearancesMap(list).then((map) => {
+      if (active) setAppearanceMap(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [key]);
+
+  return { appearanceMap, adminCosmetics };
+}
+
+/**
+ * Resolves a player's appearance with local wallet fallback for the current device / guest user.
+ */
+export function resolvePlayerAppearance(params: {
+  uid?: string | null;
+  isMe?: boolean;
+  appearanceMap: Record<string, PublicAppearance>;
+  localUserUid?: string | null;
+}): PublicAppearance | null {
+  const { uid, isMe, appearanceMap, localUserUid } = params;
+  if (uid && appearanceMap[uid]) return appearanceMap[uid];
+  if (isMe || (uid && localUserUid && uid === localUserUid)) {
+    const w = loadCosmeticWallet();
+    return {
+      uid: uid || 'local',
+      equipped: w.equipped,
+      customBadge: w.customBadge ?? null,
+      updatedAtMs: 0,
+    };
+  }
+  return null;
+}
+
+export const FramedAvatar: React.FC<{
+  avatarId: string;
+  photoUrl?: string | null;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  appearance?: PublicAppearance | null;
+  adminCosmetics?: CosmeticItem[];
+  online?: boolean;
+}> = ({ avatarId, photoUrl, size = 'sm', appearance, adminCosmetics = [], online }) => {
+  const frameItem = appearance?.equipped?.frame
+    ? getCosmeticById(appearance.equipped.frame, adminCosmetics)
+    : undefined;
+  const hasFrame = Boolean(frameItem && frameItem.id !== 'frame_default');
+
+  if (!hasFrame || !frameItem) {
+    return <AvatarBadge avatarId={avatarId} photoUrl={photoUrl} size={size} online={online} />;
+  }
+
+  return (
+    <div
+      className={`relative rounded-2xl shrink-0 inline-flex ${frameItem.isAnimated ? '' : 'p-0.5'} ${frameItem.previewClass}`}
+    >
+      <AvatarBadge avatarId={avatarId} photoUrl={photoUrl} size={size} online={online} />
+      {frameItem.imageUrl && (
+        <img
+          src={frameItem.imageUrl}
+          alt={frameItem.name}
+          className="absolute inset-0 z-10 w-full h-full object-contain pointer-events-none rounded-2xl"
+        />
+      )}
+    </div>
+  );
+};
+
+export const PlayerChatBadge: React.FC<{
+  appearance?: PublicAppearance | null;
+  adminCosmetics?: CosmeticItem[];
+  className?: string;
+}> = ({ appearance, adminCosmetics = [], className = '' }) => {
+  if (!appearance?.equipped?.chat_badge) return null;
+
+  if (appearance.equipped.chat_badge === CUSTOM_BADGE_ID && appearance.customBadge?.text) {
+    const cb = appearance.customBadge;
+    return (
+      <span
+        className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-extrabold tracking-wide leading-none shrink-0 ${getCustomBadgeAnimClass(cb.animation)} ${className}`}
+        style={{ backgroundColor: cb.bgHex, color: cb.textHex }}
+      >
+        {cb.text}
+      </span>
+    );
+  }
+
+  const badge = getCosmeticById(appearance.equipped.chat_badge, adminCosmetics);
+  if (!badge?.badgeText) return null;
+
+  return (
+    <span
+      className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-extrabold tracking-wide leading-none shrink-0 ${badge.previewClass} ${className}`}
+    >
+      {badge.badgeText}
+    </span>
+  );
+};
+
+export function getPlayerProfileThemeClass(
+  appearance?: PublicAppearance | null,
+  adminCosmetics: CosmeticItem[] = []
+): string {
+  const id = appearance?.equipped?.profile_theme;
+  if (!id || id === 'prof_default') return '';
+  return getCosmeticById(id, adminCosmetics)?.previewClass || '';
+}
+
+export function getTvThemeClass(
+  appearance?: PublicAppearance | null,
+  adminCosmetics: CosmeticItem[] = []
+): string {
+  const id = appearance?.equipped?.tv_theme;
+  if (!id || id === 'tv_default') return '';
+  return getCosmeticById(id, adminCosmetics)?.previewClass || '';
+}

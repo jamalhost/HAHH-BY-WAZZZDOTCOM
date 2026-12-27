@@ -17,15 +17,19 @@ import { FamilyPlayer, FamilyRoom } from '../../types/family';
 import { verifyHostPin } from '../../game/familyExtras';
 import { sortFamilyPlayers } from '../../game/family';
 import {
+  adjustFamilyPlayerScore,
   advanceClueStage,
   advanceFamilyRound,
   emitFamilySound,
   explodeFamilyBomb,
   fetchFamilyRoomByCode,
   judgeBuzzerWinner,
+  judgeYouTubeBuzzerWinner,
   rematchFamilyRoom,
+  resumeYouTubeBuzzerRound,
   revealCurrentFamilyRound,
   scoreAndRevealMcqOrTyping,
+  setFamilyYouTubePlaying,
   spinFamilyWheel,
   startFamilyGame,
   subscribeFamilyAnswers,
@@ -35,6 +39,7 @@ import {
   toggleFamilyPause,
   toggleWagerPhase,
 } from '../../lib/familyService';
+import { formatPointDelta } from '../../game/youtubeHelper';
 import { FamilySoundboard } from './FamilySoundboard';
 
 interface FamilyHostRemoteProps {
@@ -60,6 +65,7 @@ export const FamilyHostRemote: React.FC<FamilyHostRemoteProps> = ({
   const [answers, setAnswers] = useState<Array<{ playerId: string; displayName: string; avatarId: string; roundIndex: number; roundMode: FamilyRoom['currentRoundMode']; isAutoCorrect: boolean; submittedAtMs: number; typedText?: string; selectedIndex?: number; numericGuess?: number; tfChoice?: boolean }>>([]);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [selectedPlayerId, setSelectedPlayerId] = useState('');
 
   useEffect(() => {
     if (!pairedCode) return;
@@ -224,6 +230,135 @@ export const FamilyHostRemote: React.FC<FamilyHostRemoteProps> = ({
       )}
 
       {/* Primary controls */}
+      {room.gameVariant === 'youtube_quiz' && room.phase !== 'waiting' && room.phase !== 'finished' ? (() => {
+        const targetPlayer =
+          players.find((p) => p.id === (selectedPlayerId || room.buzzerWinnerId)) ||
+          buzzerPlayer ||
+          sortedPlayers[0];
+        const ptOk = room.youtubePointsCorrect ?? 100;
+        const ptBad = room.youtubePointsWrong ?? -50;
+        return (
+          <div className="space-y-2.5 rounded-2xl border border-indigo-400/40 bg-indigo-950/40 p-3">
+            <p className="text-[10px] font-black uppercase tracking-widest text-indigo-200">
+              Kontrol YouTube Quiz TV
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runAction('Video Putar!', () => setFamilyYouTubePlaying(room.code, true))}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5" /> Putar Video
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runAction('Video Pause!', () => setFamilyYouTubePlaying(room.code, false))}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-50"
+              >
+                <Pause className="h-3.5 w-3.5" /> Pause Video
+              </button>
+            </div>
+            {sortedPlayers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {sortedPlayers.map((p) => {
+                  const active = targetPlayer?.id === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedPlayerId(p.id)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border ${
+                        active
+                          ? 'bg-yellow-400 text-slate-950 border-yellow-400'
+                          : 'bg-white/10 text-white border-white/15'
+                      }`}
+                    >
+                      {p.displayName} ({p.score})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy || !targetPlayer}
+                onClick={() =>
+                  runAction(`${targetPlayer.displayName} BETUL (${formatPointDelta(ptOk)})`, () =>
+                    judgeYouTubeBuzzerWinner({
+                      room,
+                      player: targetPlayer,
+                      isCorrect: true,
+                      keepVideoState: true,
+                    })
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-500 py-3 text-xs font-extrabold text-slate-950 disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" /> Betul ({formatPointDelta(ptOk)})
+              </button>
+              <button
+                type="button"
+                disabled={busy || !targetPlayer}
+                onClick={() =>
+                  runAction(`${targetPlayer.displayName} SALAH (${formatPointDelta(ptBad)})`, () =>
+                    judgeYouTubeBuzzerWinner({
+                      room,
+                      player: targetPlayer,
+                      isCorrect: false,
+                      keepVideoState: true,
+                    })
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500 py-3 text-xs font-extrabold text-white disabled:opacity-50"
+              >
+                <X className="h-4 w-4" /> Salah ({formatPointDelta(ptBad)})
+              </button>
+            </div>
+            {targetPlayer && (
+              <div className="grid grid-cols-4 gap-1.5">
+                {[-100, -50, 50, 100].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      runAction(`${targetPlayer.displayName} ${formatPointDelta(d)}`, () =>
+                        adjustFamilyPlayerScore({
+                          roomCode: room.code,
+                          player: targetPlayer,
+                          delta: d,
+                          allowNegative: true,
+                        })
+                      )
+                    }
+                    className={`rounded-lg py-1.5 text-[11px] font-extrabold disabled:opacity-50 ${
+                      d > 0 ? 'bg-emerald-500/25 text-emerald-200' : 'bg-rose-500/25 text-rose-200'
+                    }`}
+                  >
+                    {formatPointDelta(d)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                runAction('Bel di-reset!', () =>
+                  resumeYouTubeBuzzerRound(room.code, { keepVideoState: true })
+                )
+              }
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 py-2.5 text-xs font-extrabold text-white disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Bel Saja
+            </button>
+          </div>
+        );
+      })() : null}
+
       <div className="grid grid-cols-2 gap-2">
         {room.phase === 'waiting' && (
           <button
@@ -237,7 +372,7 @@ export const FamilyHostRemote: React.FC<FamilyHostRemoteProps> = ({
           </button>
         )}
 
-        {room.phase === 'buzzed' && buzzerPlayer && (
+        {room.gameVariant !== 'youtube_quiz' && room.phase === 'buzzed' && buzzerPlayer && (
           <>
             <button
               type="button"
@@ -268,7 +403,7 @@ export const FamilyHostRemote: React.FC<FamilyHostRemoteProps> = ({
           </>
         )}
 
-        {(room.phase === 'question' || room.phase === 'buzzed') && (
+        {room.gameVariant !== 'youtube_quiz' && (room.phase === 'question' || room.phase === 'buzzed') && (
           <>
             <button
               type="button"
@@ -301,7 +436,7 @@ export const FamilyHostRemote: React.FC<FamilyHostRemoteProps> = ({
           </>
         )}
 
-        {room.phase === 'reveal' && (
+        {room.gameVariant !== 'youtube_quiz' && room.phase === 'reveal' && (
           <button
             type="button"
             disabled={busy}

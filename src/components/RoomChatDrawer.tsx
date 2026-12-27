@@ -23,6 +23,12 @@ import { VoicePanel } from './VoicePanel';
 import { AvatarBadge } from './AvatarBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
 import { usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from './PlayerCosmeticUI';
 
 const QUICK_EMOJIS = ['😂', '🔥', '😮', '👏', '💀'];
 
@@ -61,6 +67,10 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
   const sentTimesRef = useRef<number[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const avatarMap = usePlayerAvatars(messages.map((m) => m.senderUid));
+  const { appearanceMap, adminCosmetics } = usePublicAppearances([
+    myUid,
+    ...messages.map((m) => m.senderUid),
+  ]);
 
   useEffect(() => {
     if (!roomCode) return;
@@ -202,13 +212,28 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                   {!m.isSystem && (
                     <div className="flex items-center justify-between gap-2 mb-0.5">
                       <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0 flex-wrap">
-                        <AvatarBadge
-                          avatarId={m.senderAvatar || 'petir'}
-                          photoUrl={avatarMap[m.senderUid]}
-                          size="xs"
-                        />
-                        {m.isAnnouncement && <Megaphone className="w-3 h-3 text-amber-500 shrink-0" />}
-                        <span className="truncate">{m.senderName}</span>
+                        {(() => {
+                          const app = resolvePlayerAppearance({
+                            uid: m.senderUid,
+                            isMe: m.senderUid === myUid,
+                            appearanceMap,
+                            localUserUid: myUid,
+                          });
+                          return (
+                            <>
+                              <FramedAvatar
+                                avatarId={m.senderAvatar || 'petir'}
+                                photoUrl={avatarMap[m.senderUid]}
+                                size="xs"
+                                appearance={app}
+                                adminCosmetics={adminCosmetics}
+                              />
+                              {m.isAnnouncement && <Megaphone className="w-3 h-3 text-amber-500 shrink-0" />}
+                              <span className="truncate">{m.senderName}</span>
+                              <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
+                            </>
+                          );
+                        })()}
                         <PlayerTitleBadge uid={m.senderUid} className="text-[9px] py-0.5 px-1" />
                       </span>
                       <div className="flex items-center gap-1">

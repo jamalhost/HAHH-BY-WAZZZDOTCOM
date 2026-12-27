@@ -66,6 +66,14 @@ import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { QuestionFormulaHint } from '../components/QuestionFormulaHint';
 import { isSafeHttpsAvatarUrl, usePlayerAvatars } from '../hooks/usePlayerAvatars';
+import {
+  FramedAvatar,
+  getPlayerProfileThemeClass,
+  getTvThemeClass,
+  PlayerChatBadge,
+  resolvePlayerAppearance,
+  usePublicAppearances,
+} from '../components/PlayerCosmeticUI';
 import { InviteFriendModal } from '../components/InviteFriendModal';
 import { RoomChatDrawer } from '../components/RoomChatDrawer';
 import { BroadcastControlsModal } from '../components/BroadcastControlsModal';
@@ -219,6 +227,19 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
   const isHost = Boolean(room && myUid && room.hostUid === myUid);
   const rankedPlayers = useMemo(() => sortPlayersByRank(players), [players]);
   const avatarMap = usePlayerAvatars(players.map((p) => p.uid));
+  const { appearanceMap, adminCosmetics } = usePublicAppearances([
+    myUid || undefined,
+    room?.hostUid || undefined,
+    ...players.map((p) => p.uid),
+  ]);
+  const getPlayerApp = (uid?: string | null) =>
+    resolvePlayerAppearance({
+      uid,
+      isMe: Boolean(uid && uid === myUid),
+      appearanceMap,
+      localUserUid: myUid,
+    });
+  const roomTvThemeClass = getTvThemeClass(getPlayerApp(room?.hostUid || myUid), adminCosmetics);
 
   const roomQuestions = useMemo(() => {
     if (!room) return [];
@@ -1022,7 +1043,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
 
     return (
       <div className="max-w-2xl mx-auto space-y-5">
-        <div className="rounded-3xl bg-[#111827] text-white border-2 border-slate-800 p-6 md:p-7 space-y-5">
+        <div className={`rounded-3xl border-2 border-slate-800 p-6 md:p-7 space-y-5 ${roomTvThemeClass ? `${roomTvThemeClass} text-white` : 'bg-[#111827] text-white'}`}>
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#FACC15]">
@@ -1128,21 +1149,29 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {players.map((p) => (
+            {players.map((p) => {
+              const app = getPlayerApp(p.uid);
+              const pTheme = getPlayerProfileThemeClass(app, adminCosmetics);
+              return (
               <div
                 key={p.uid}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3"
+                className={`flex items-center justify-between gap-3 rounded-2xl border p-3 ${
+                  pTheme
+                    ? `${pTheme} border-slate-300/70 dark:border-slate-600/70`
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60'
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="md" />
+                  <FramedAvatar avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="md" appearance={app} adminCosmetics={adminCosmetics} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                      <p className="font-bold text-sm truncate">
                         {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
                       </p>
+                      <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                       <PlayerTitleBadge uid={p.uid} />
                     </div>
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <p className="text-xs font-semibold opacity-75">
                       {p.uid === room.hostUid ? 'Host Ruangan' : p.ready ? 'Siap Main' : 'Belum Siap'}
                     </p>
                   </div>
@@ -1155,7 +1184,8 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                   <Clock className="w-4 h-4 text-slate-400 shrink-0" />
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="pt-2">
@@ -1332,22 +1362,27 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
         <div className="flex gap-2 overflow-x-auto pb-1">
           {rankedPlayers.map((p, idx) => {
             const done = p.lastAnsweredIndex >= room.currentIndex;
+            const app = getPlayerApp(p.uid);
+            const pTheme = getPlayerProfileThemeClass(app, adminCosmetics);
             return (
               <div
                 key={p.uid}
                 className={`flex items-center gap-2 rounded-xl px-3 py-1.5 border shrink-0 text-xs ${
-                  p.uid === myUid
-                    ? 'bg-blue-50 dark:bg-blue-950/50 border-[#2563EB]'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                  pTheme
+                    ? `${pTheme} ${p.uid === myUid ? 'border-[#2563EB]' : 'border-slate-300/70 dark:border-slate-600/70'}`
+                    : p.uid === myUid
+                      ? 'bg-blue-50 dark:bg-blue-950/50 border-[#2563EB]'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
                 }`}
               >
-                <span className="font-display font-extrabold text-slate-400">#{idx + 1}</span>
-                <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="sm" />
+                <span className="font-display font-extrabold opacity-70">#{idx + 1}</span>
+                <FramedAvatar avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="sm" appearance={app} adminCosmetics={adminCosmetics} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
-                    <span className="font-bold text-slate-900 dark:text-white max-w-[90px] truncate">
+                    <span className="font-bold max-w-[90px] truncate">
                       {p.displayName}
                     </span>
+                    <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                     <PlayerTitleBadge uid={p.uid} className="text-[9px] py-0.5 px-1" />
                   </div>
                 </div>
@@ -1523,7 +1558,7 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
-      <div className="rounded-3xl bg-[#111827] text-white border-2 border-slate-800 p-7 text-center space-y-3">
+      <div className={`rounded-3xl border-2 border-slate-800 p-7 text-center space-y-3 ${roomTvThemeClass ? `${roomTvThemeClass} text-white` : 'bg-[#111827] text-white'}`}>
         <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FACC15] text-[#111827] flex items-center justify-center">
           <Trophy className="w-8 h-8" />
         </div>
@@ -1549,28 +1584,34 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
           Klasemen Akhir
         </h2>
         <div className="space-y-2.5">
-          {rankedPlayers.map((p, idx) => (
+          {rankedPlayers.map((p, idx) => {
+            const app = getPlayerApp(p.uid);
+            const pTheme = getPlayerProfileThemeClass(app, adminCosmetics);
+            return (
             <div
               key={p.uid}
               className={`flex items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3 ${
-                idx === 0
-                  ? 'bg-amber-50 dark:bg-amber-950/30 border-[#FACC15]'
-                  : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                pTheme
+                  ? `${pTheme} ${idx === 0 ? 'border-[#FACC15]' : 'border-slate-300/70 dark:border-slate-600/70'}`
+                  : idx === 0
+                    ? 'bg-amber-50 dark:bg-amber-950/30 border-[#FACC15]'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-7 font-display font-extrabold text-base text-slate-500 dark:text-slate-400">
+                <span className="w-7 font-display font-extrabold text-base opacity-70">
                   #{idx + 1}
                 </span>
-                <AvatarBadge avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="md" />
+                <FramedAvatar avatarId={p.avatarId} photoUrl={avatarMap[p.uid]} size="md" appearance={app} adminCosmetics={adminCosmetics} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                    <p className="font-bold text-sm truncate">
                       {p.displayName} {p.uid === myUid ? '(Kamu)' : ''}
                     </p>
+                    <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                     <PlayerTitleBadge uid={p.uid} />
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs opacity-75">
                     {p.correctCount}/{room.questionCount} benar · Max combo {p.maxCombo}x
                   </p>
                 </div>
@@ -1579,7 +1620,8 @@ export const MultiplayerPage: React.FC<MultiplayerPageProps> = ({
                 {p.score}
               </span>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

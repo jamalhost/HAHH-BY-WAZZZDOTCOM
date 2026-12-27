@@ -362,6 +362,87 @@ html[data-reduced-motion="true"] *::after {
   animation: cosBoxPulse 2.1s ease-in-out infinite;
 }
 
+.cos-frame-cyber-pink::before {
+  background: conic-gradient(#ec4899, #06b6d4, #a855f7, #f472b6, #22d3ee, #ec4899);
+  animation-duration: 2.5s;
+}
+.cos-frame-cyber-pink {
+  --cos-glow: rgba(236, 72, 153, 0.9);
+  animation: cosBoxPulse 1.8s ease-in-out infinite;
+}
+
+.cos-frame-emerald-pulse::before {
+  background: conic-gradient(#065f46, #10b981, #a3e635, #14b8a6, #6ee7b7, #065f46);
+  animation-duration: 3.1s;
+}
+.cos-frame-emerald-pulse {
+  --cos-glow: rgba(52, 211, 153, 0.9);
+  animation: cosBoxPulse 2s ease-in-out infinite;
+}
+
+.cos-frame-plasma::before {
+  background: conic-gradient(#1e1b4b, #7c3aed, #3b82f6, #e879f9, #60a5fa, #1e1b4b);
+  animation-duration: 2.1s;
+}
+.cos-frame-plasma { animation: cosElectricFlicker 2.2s linear infinite; }
+
+.cos-frame-candy::before {
+  background: conic-gradient(#f9a8d4, #fde047, #7dd3fc, #c4b5fd, #fbcfe8, #f9a8d4);
+  animation-duration: 4.2s;
+}
+.cos-frame-candy { box-shadow: 0 0 18px rgba(249, 168, 212, 0.72); }
+
+.cos-frame-obsidian-gold::before {
+  background: conic-gradient(#09090b, #27272a, #facc15, #fef08a, #18181b, #d97706, #09090b);
+  animation-duration: 3.2s;
+}
+.cos-frame-obsidian-gold {
+  --cos-glow: rgba(250, 204, 21, 0.85);
+  animation: cosBoxPulse 2.2s ease-in-out infinite;
+}
+
+.cos-frame-ice-storm::before {
+  background: conic-gradient(#083344, #38bdf8, #f0f9ff, #818cf8, #67e8f9, #083344);
+  animation-duration: 2.3s;
+}
+.cos-frame-ice-storm {
+  --cos-glow: rgba(56, 189, 248, 0.95);
+  animation: cosBoxPulse 1.6s ease-in-out infinite;
+}
+
+.cos-frame-ruby::before {
+  background: conic-gradient(#4c0519, #e11d48, #fda4af, #be123c, #fb7185, #4c0519);
+  animation-duration: 2.7s;
+}
+.cos-frame-ruby {
+  --cos-glow: rgba(225, 29, 72, 0.9);
+  animation: cosBoxPulse 1.9s ease-in-out infinite;
+}
+
+.cos-frame-sunset-glow::before {
+  background: conic-gradient(#f97316, #fb7185, #c026d3, #facc15, #f97316);
+  animation-duration: 3.4s;
+}
+.cos-frame-sunset-glow { box-shadow: 0 0 20px rgba(249, 115, 22, 0.72); }
+
+.cos-frame-venom::before {
+  background: conic-gradient(#020617, #16a34a, #a3e635, #052e16, #84cc16, #020617);
+  animation-duration: 2.4s;
+}
+.cos-frame-venom {
+  --cos-glow: rgba(163, 230, 53, 0.88);
+  animation: cosBoxPulse 1.7s ease-in-out infinite;
+}
+
+.cos-frame-phoenix::before {
+  background: conic-gradient(#7f1d1d, #dc2626, #f59e0b, #fef9c3, #ea580c, #7f1d1d);
+  animation-duration: 2s;
+}
+.cos-frame-phoenix {
+  --cos-glow: rgba(245, 158, 11, 0.95);
+  animation: cosBoxPulse 1.5s ease-in-out infinite;
+}
+
 /* --- Animated TV Themes --- */
 .cos-tv-aurora {
   background: linear-gradient(125deg, #020617, #064e3b, #1e3a8a, #581c87, #0f172a);
@@ -413,6 +494,57 @@ html[data-reduced-motion="true"] *::after {
   background-size: 300% 300%;
   animation: cosGradientFlow 5s ease infinite;
   color: #ffffff;
+}
+.cos-tv-neon-arcade {
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(168, 85, 247, 0.16) 1px, transparent 1px),
+    linear-gradient(125deg, #09090b, #1e1b4b, #3b0764, #083344);
+  background-size: 30px 30px, 30px 30px, 280% 280%;
+  animation: cosGridScroll 7s linear infinite;
+  color: #f0f9ff;
+}
+.cos-tv-deep-ocean {
+  background: linear-gradient(130deg, #020617, #0c4a6e, #0e7490, #172554, #020617);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 8.5s ease infinite;
+  color: #cffafe;
+}
+.cos-tv-sakura-night {
+  background: linear-gradient(130deg, #1f0a1f, #500724, #4c1d95, #18181b);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 8s ease infinite;
+  color: #fce7f3;
+}
+.cos-tv-emerald-stadium {
+  background: linear-gradient(125deg, #022c22, #065f46, #0f172a, #047857, #022c22);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 6.5s ease infinite;
+  color: #d1fae5;
+}
+.cos-tv-crimson-final {
+  background: linear-gradient(125deg, #09090b, #4c0519, #9f1239, #450a0a, #09090b);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 5.8s ease infinite;
+  color: #ffe4e6;
+}
+.cos-tv-midnight-vip {
+  background: linear-gradient(125deg, #09090b, #1e1b4b, #422006, #09090b);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 7s ease infinite;
+  color: #fde68a;
+}
+.cos-tv-northern-lights {
+  background: linear-gradient(120deg, #020617, #065f46, #0284c7, #312e81, #064e3b);
+  background-size: 320% 320%;
+  animation: cosGradientFlow 9s ease infinite;
+  color: #e0f2fe;
+}
+.cos-tv-electric-storm {
+  background: linear-gradient(130deg, #020617, #1e3a8a, #0369a1, #312e81, #020617);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 4.2s ease infinite;
+  color: #bae6fd;
 }
 
 /* --- Animated Profile Themes --- */
@@ -477,6 +609,60 @@ html.dark .cos-prof-sakura {
 }
 html.dark .cos-prof-ice {
   background: linear-gradient(125deg, #0c4a6e, #164e63, #1e1b4b, #0f172a);
+  background-size: 280% 280%;
+}
+.cos-prof-ocean {
+  background: linear-gradient(125deg, #0c4a6e, #0e7490, #1d4ed8, #082f49);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 7.5s ease infinite;
+  color: #e0f2fe;
+}
+.cos-prof-neon-violet {
+  background: linear-gradient(125deg, #2e1065, #581c87, #86198f, #1e1b4b);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 6s ease infinite;
+  color: #f5d0fe;
+}
+.cos-prof-emerald-glow {
+  background: linear-gradient(125deg, #022c22, #047857, #0f766e, #064e3b);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 6.5s ease infinite;
+  color: #d1fae5;
+}
+.cos-prof-crimson {
+  background: linear-gradient(125deg, #450a0a, #881337, #991b1b, #1c1917);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 5.8s ease infinite;
+  color: #ffe4e6;
+}
+.cos-prof-mint {
+  background: linear-gradient(120deg, #ecfdf5, #cffafe, #f0fdfa, #dcfce7);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 7s ease infinite;
+}
+html.dark .cos-prof-mint {
+  background: linear-gradient(120deg, #064e3b, #155e75, #115e59, #14532d);
+  background-size: 280% 280%;
+}
+.cos-prof-royal {
+  background: linear-gradient(125deg, #172554, #1e3a8a, #312e81, #422006);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 7s ease infinite;
+  color: #fef08a;
+}
+.cos-prof-cyber-pink {
+  background: linear-gradient(125deg, #500724, #831843, #1e1b4b, #083344);
+  background-size: 300% 300%;
+  animation: cosGradientFlow 5.5s ease infinite;
+  color: #fbcfe8;
+}
+.cos-prof-champagne {
+  background: linear-gradient(120deg, #fffbeb, #fef3c7, #ffedd5, #fefce8);
+  background-size: 280% 280%;
+  animation: cosGradientFlow 7.2s ease infinite;
+}
+html.dark .cos-prof-champagne {
+  background: linear-gradient(120deg, #451a03, #713f12, #7c2d12, #1c1917);
   background-size: 280% 280%;
 }
 
@@ -552,30 +738,137 @@ html.dark .cos-prof-ice {
   animation-duration: 2.3s;
   box-shadow: 0 0 16px rgba(250, 204, 21, 0.78);
 }
+.cos-badge-cyber {
+  background-image: linear-gradient(120deg, #083344, #06b6d4, #ec4899, #1e1b4b);
+  color: #ffffff;
+  box-shadow: 0 0 13px rgba(6, 182, 212, 0.78);
+}
+.cos-badge-emerald {
+  background-image: linear-gradient(120deg, #022c22, #10b981, #6ee7b7, #047857);
+  color: #022c22;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.75);
+}
+.cos-badge-sakura {
+  background-image: linear-gradient(120deg, #be185d, #f472b6, #fbcfe8, #fb7185);
+  color: #4c0519;
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.75);
+}
+.cos-badge-obsidian {
+  background-image: linear-gradient(120deg, #09090b, #27272a, #facc15, #09090b);
+  color: #fef08a;
+  box-shadow: 0 0 13px rgba(250, 204, 21, 0.65);
+}
+.cos-badge-plasma {
+  background-image: linear-gradient(120deg, #3b0764, #7c3aed, #38bdf8, #e879f9);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(124, 58, 237, 0.8);
+}
+.cos-badge-lava {
+  background-image: linear-gradient(120deg, #450a0a, #dc2626, #fb923c, #7f1d1d);
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(220, 38, 38, 0.78);
+}
+.cos-badge-ice {
+  background-image: linear-gradient(120deg, #0c4a6e, #38bdf8, #e0f2fe, #818cf8);
+  color: #082f49;
+  box-shadow: 0 0 13px rgba(56, 189, 248, 0.8);
+}
+.cos-badge-toxic {
+  background-image: linear-gradient(120deg, #052e16, #16a34a, #a3e635, #065f46);
+  color: #052e16;
+  box-shadow: 0 0 13px rgba(163, 230, 53, 0.78);
+}
+.cos-badge-royal {
+  background-image: linear-gradient(120deg, #172554, #2563eb, #facc15, #1e3a8a);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(37, 99, 235, 0.75);
+}
+.cos-badge-phoenix {
+  background-image: linear-gradient(120deg, #7f1d1d, #ef4444, #facc15, #f97316);
+  color: #111827;
+  box-shadow: 0 0 15px rgba(245, 158, 11, 0.85);
+}
+
+/* --- Custom Badge Animations (preserve user bgHex & textHex!) --- */
+@keyframes cosRgbGlow {
+  0%, 100% { box-shadow: 0 0 10px rgba(239, 68, 68, 0.9), 0 0 2px #ef4444 inset; border-color: #ef4444; }
+  25% { box-shadow: 0 0 12px rgba(250, 204, 21, 0.9), 0 0 2px #facc15 inset; border-color: #facc15; }
+  50% { box-shadow: 0 0 12px rgba(16, 185, 129, 0.9), 0 0 2px #10b981 inset; border-color: #10b981; }
+  75% { box-shadow: 0 0 12px rgba(168, 85, 247, 0.9), 0 0 2px #a855f7 inset; border-color: #a855f7; }
+}
+@keyframes cosAuroraGlow {
+  0%, 100% { box-shadow: 0 0 10px rgba(34, 211, 238, 0.85); border-color: #22d3ee; }
+  50% { box-shadow: 0 0 14px rgba(244, 114, 182, 0.9); border-color: #f472b6; }
+}
+@keyframes cosFireGlow {
+  0%, 100% { box-shadow: 0 0 8px rgba(239, 68, 68, 0.85), 0 0 14px rgba(249, 115, 22, 0.55); border-color: #f97316; }
+  50% { box-shadow: 0 0 14px rgba(250, 204, 21, 0.95), 0 0 20px rgba(239, 68, 68, 0.85); border-color: #facc15; }
+}
+@keyframes cosNeonPulse {
+  0%, 100% { box-shadow: 0 0 6px currentColor, 0 0 14px currentColor; }
+  50% { box-shadow: 0 0 10px currentColor, 0 0 22px currentColor; }
+}
+
+.cos-cbadge-base {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+}
+.cos-cbadge-shimmer::after,
+.cos-cbadge-gold::after,
+.cos-cbadge-galaxy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: cosShimmerSweep 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.cos-cbadge-pulse {
+  --cos-glow: rgba(250, 204, 21, 0.85);
+  animation: cosBoxPulse 1.8s ease-in-out infinite;
+}
+.cos-cbadge-rgb {
+  animation: cosRgbGlow 2.4s linear infinite;
+}
+.cos-cbadge-lightning {
+  animation: cosElectricFlicker 1.9s linear infinite;
+}
+.cos-cbadge-fire {
+  animation: cosFireGlow 1.5s ease-in-out infinite;
+}
+.cos-cbadge-gold {
+  border-color: #facc15;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.78);
+}
+.cos-cbadge-aurora {
+  animation: cosAuroraGlow 3s ease-in-out infinite;
+}
+.cos-cbadge-neon {
+  border-color: currentColor;
+  animation: cosNeonPulse 1.8s ease-in-out infinite;
+}
+.cos-cbadge-galaxy {
+  border-color: #c084fc;
+  --cos-glow: rgba(168, 85, 247, 0.88);
+  animation: cosBoxPulse 2.1s ease-in-out infinite;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .cos-frame-anim::before,
   .cos-frame-anim,
-  .cos-tv-aurora,
-  .cos-tv-synthwave,
-  .cos-tv-cyber-pulse,
-  .cos-tv-galaxy-drift,
-  .cos-tv-sunset-shimmer,
-  .cos-tv-lava,
-  .cos-tv-gold-sweep,
-  .cos-tv-esports,
-  .cos-prof-aurora,
-  .cos-prof-cosmic,
-  .cos-prof-holo,
-  .cos-prof-sunset,
-  .cos-prof-matrix,
-  .cos-prof-sakura,
-  .cos-prof-gold,
-  .cos-prof-ice,
+  [class*="cos-tv-"],
+  [class*="cos-prof-"],
   .cos-badge-anim,
-  .cos-badge-anim::after {
+  .cos-badge-anim::after,
+  [class*="cos-cbadge-"],
+  [class*="cos-cbadge-"]::after {
     animation: none !important;
   }
 }
+
 
 

@@ -1587,6 +1587,7 @@ export async function judgeYouTubeBuzzerWinner(params: {
   room: FamilyRoom;
   player: FamilyPlayer | undefined;
   isCorrect: boolean;
+  keepVideoState?: boolean;
 }): Promise<void> {
   const code = normalizeRoomCode(params.room.code);
   const now = Date.now();
@@ -1603,7 +1604,7 @@ export async function judgeYouTubeBuzzerWinner(params: {
         ? Math.min(200, params.player.correctCount + 1)
         : params.player.correctCount,
       streak: Math.min(50, nextStreak),
-      maxStreak: Math.min(50, Math.max(params.player.maxStreak || 0, nextStreak)),
+      maxStreak: Math.min(50, Math.max(playerMaxStreakSafe(params.player), nextStreak)),
       updatedAtMs: now,
     });
   }
@@ -1615,7 +1616,7 @@ export async function judgeYouTubeBuzzerWinner(params: {
 
   await updateDoc(doc(db, 'family_rooms', code), {
     phase: 'reveal',
-    youtubePlaying: false,
+    ...(params.keepVideoState ? {} : { youtubePlaying: false }),
     roundCorrectIds: params.isCorrect && params.player ? [params.player.id] : [],
     revealSummary: summary.slice(0, 240),
     soundEvent: { kind: params.isCorrect ? 'correct' : 'wrong', id: `ytj_${now}`, atMs: now },
@@ -1623,7 +1624,16 @@ export async function judgeYouTubeBuzzerWinner(params: {
   });
 }
 
-export async function resumeYouTubeBuzzerRound(roomCode: string): Promise<void> {
+function playerMaxStreakSafe(player: FamilyPlayer): number {
+  return typeof player.maxStreak === 'number' && Number.isFinite(player.maxStreak)
+    ? player.maxStreak
+    : 0;
+}
+
+export async function resumeYouTubeBuzzerRound(
+  roomCode: string,
+  options?: { keepVideoState?: boolean }
+): Promise<void> {
   const code = normalizeRoomCode(roomCode);
   const now = Date.now();
   await clearRoundSubcollections(code);
@@ -1636,7 +1646,7 @@ export async function resumeYouTubeBuzzerRound(roomCode: string): Promise<void> 
     buzzerBlockedIds: [],
     roundCorrectIds: [],
     revealSummary: '',
-    youtubePlaying: true,
+    ...(options?.keepVideoState ? {} : { youtubePlaying: true }),
     updatedAtMs: now,
   });
 }

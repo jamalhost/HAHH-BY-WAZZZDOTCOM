@@ -16,10 +16,13 @@ import {
   CosmeticItem,
   CosmeticSlot,
   CosmeticWallet,
+  CUSTOM_BADGE_ANIMATIONS,
   CUSTOM_BADGE_ID,
   CUSTOM_BADGE_PRICE,
+  CustomBadgeAnimation,
   equipCosmeticItem,
   getAllCosmetics,
+  getCustomBadgeAnimClass,
   saveCosmeticWallet,
 } from '../game/upgradeStore';
 import { subscribeCustomCosmetics, syncWalletToCloud } from '../lib/cosmeticsService';
@@ -46,6 +49,8 @@ const SLOT_TABS: Array<{ id: CosmeticSlot; label: string; Icon: React.ComponentT
 const BADGE_BG_PRESETS = ['#111827', '#2563EB', '#A855F7', '#FF5C8A', '#FACC15', '#10B981', '#EF4444', '#06B6D4'];
 const BADGE_TEXT_PRESETS = ['#FFFFFF', '#FACC15', '#111827', '#67E8F9', '#FDE047'];
 
+type AnimFilter = 'all' | 'animated' | 'static';
+
 export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   wallet,
   displayName,
@@ -57,13 +62,14 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   onShowToast,
 }) => {
   const [slot, setSlot] = useState<CosmeticSlot>('frame');
-  const [onlyAnimated, setOnlyAnimated] = useState(false);
+  const [animFilter, setAnimFilter] = useState<AnimFilter>('all');
   const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
 
   // Custom badge creator state
   const [customText, setCustomText] = useState(wallet.customBadge?.text || '');
   const [customBgHex, setCustomBgHex] = useState(wallet.customBadge?.bgHex || '#111827');
   const [customTextHex, setCustomTextHex] = useState(wallet.customBadge?.textHex || '#FACC15');
+  const [customAnim, setCustomAnim] = useState<CustomBadgeAnimation>(wallet.customBadge?.animation || 'shimmer');
 
   useEffect(() => {
     const unsub = subscribeCustomCosmetics((items) => setAdminCosmetics(items));
@@ -73,13 +79,20 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   const allItems = useMemo(() => getAllCosmetics(adminCosmetics), [adminCosmetics]);
   const items = useMemo(
     () =>
-      allItems.filter(
-        (c) => c.slot === slot && (!onlyAnimated || Boolean(c.isAnimated))
-      ),
-    [allItems, slot, onlyAnimated]
+      allItems.filter((c) => {
+        if (c.slot !== slot) return false;
+        if (animFilter === 'animated') return Boolean(c.isAnimated);
+        if (animFilter === 'static') return !c.isAnimated;
+        return true;
+      }),
+    [allItems, slot, animFilter]
   );
   const animatedCountInSlot = useMemo(
     () => allItems.filter((c) => c.slot === slot && Boolean(c.isAnimated)).length,
+    [allItems, slot]
+  );
+  const staticCountInSlot = useMemo(
+    () => allItems.filter((c) => c.slot === slot && !c.isAnimated).length,
     [allItems, slot]
   );
 
@@ -113,6 +126,7 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
       text: customText,
       bgHex: customBgHex,
       textHex: customTextHex,
+      animation: customAnim,
     });
     if (!res.ok) {
       onShowToast?.(res.reason || 'Gagal membuat badge custom.');
@@ -179,18 +193,32 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOnlyAnimated((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold border-2 transition cursor-pointer ${
-            onlyAnimated
-              ? 'bg-gradient-to-r from-[#A855F7] via-[#FF5C8A] to-[#FACC15] text-[#111827] border-[#111827]'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#A855F7]'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          Hanya Animasi ({animatedCountInSlot})
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { id: 'all', label: `Semua (${animatedCountInSlot + staticCountInSlot})` },
+            { id: 'static', label: `Non-Animasi (${staticCountInSlot})` },
+            { id: 'animated', label: `Animasi (${animatedCountInSlot})` },
+          ] as Array<{ id: AnimFilter; label: string }>).map((opt) => {
+            const active = animFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setAnimFilter(opt.id)}
+                className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-extrabold border-2 transition cursor-pointer ${
+                  active
+                    ? opt.id === 'animated'
+                      ? 'bg-gradient-to-r from-[#A855F7] via-[#FF5C8A] to-[#FACC15] text-[#111827] border-[#111827]'
+                      : 'bg-[#111827] dark:bg-white text-white dark:text-[#111827] border-[#111827] dark:border-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#A855F7]'
+                }`}
+              >
+                {opt.id === 'animated' && <Sparkles className="w-3.5 h-3.5" />}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Custom Badge Builder (only on Chat Badge tab) */}
@@ -207,7 +235,7 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
               <div>
                 <h2 className="font-display font-extrabold text-lg">Buat Badge Custom Sendiri</h2>
                 <p className="text-xs text-slate-300">
-                  Tulis teks &amp; warna unikmu sendiri (2–14 huruf). Lebih eksklusif dari badge biasa!
+                  Tulis teks, pilih warna &amp; efek animasi unikmu sendiri (2–14 huruf). Lebih eksklusif &amp; kelihatan di room!
                 </p>
               </div>
             </div>
@@ -268,10 +296,10 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="rounded-xl bg-white/10 px-3 py-2 flex items-center justify-center gap-2 text-sm">
+              <div className="rounded-xl bg-white/10 px-3 py-2 flex items-center justify-center gap-2 text-sm min-h-[42px]">
                 <span className="font-bold truncate">{displayName.slice(0, 12)}</span>
                 <span
-                  className="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold tracking-wide"
+                  className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold tracking-wide ${getCustomBadgeAnimClass(customAnim)}`}
                   style={{ backgroundColor: customBgHex, color: customTextHex }}
                 >
                   {customText.trim() || 'CUSTOM'}
@@ -288,12 +316,37 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
             </div>
           </div>
 
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-200">
+              <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" /> Efek Animasi Badge Custom (Gratis termasuk paket!)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {CUSTOM_BADGE_ANIMATIONS.map((anim) => {
+                const selected = customAnim === anim.id;
+                return (
+                  <button
+                    key={anim.id}
+                    type="button"
+                    onClick={() => setCustomAnim(anim.id)}
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-extrabold border transition cursor-pointer ${
+                      selected
+                        ? 'bg-[#FACC15] text-[#111827] border-white scale-105'
+                        : 'bg-white/10 text-slate-200 border-white/20 hover:bg-white/20'
+                    }`}
+                  >
+                    {anim.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {wallet.customBadge && (
             <div className="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-2 text-emerald-300 font-bold">
                 Badge custom aktifmu:
                 <span
-                  className="px-2 py-0.5 rounded-md font-extrabold"
+                  className={`px-2 py-0.5 rounded-md font-extrabold ${getCustomBadgeAnimClass(wallet.customBadge.animation)}`}
                   style={{ backgroundColor: wallet.customBadge.bgHex, color: wallet.customBadge.textHex }}
                 >
                   {wallet.customBadge.text}

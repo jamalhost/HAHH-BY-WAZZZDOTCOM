@@ -4,9 +4,11 @@ import {
   applySignedPlayerScore,
   buildYouTubeEmbedUrl,
   clampQuizPointSetting,
+  clampSeekSeconds,
   extractYouTubeVideoId,
   formatPlaybackTime,
   formatPointDelta,
+  parseCustomPointDelta,
 } from './youtubeHelper.ts';
 
 test('extractYouTubeVideoId parses watch, short, shorts, embed, live, and raw IDs', () => {
@@ -54,4 +56,19 @@ test('buildYouTubeEmbedUrl produces a clean JS-API embed URL and formatPlaybackT
   assert.equal(formatPlaybackTime(-10), '00:00');
   assert.equal(formatPlaybackTime(Number.NaN), '00:00');
 });
+
+test('parseCustomPointDelta and clampSeekSeconds guard manual inputs safely', () => {
+  assert.equal(parseCustomPointDelta('+75'), 75);
+  assert.equal(parseCustomPointDelta('−25'), -25);
+  assert.equal(parseCustomPointDelta('-999'), -500);
+  assert.equal(parseCustomPointDelta('5000'), 1000);
+  assert.equal(parseCustomPointDelta('abc'), null);
+  assert.equal(parseCustomPointDelta(''), null);
+
+  assert.equal(clampSeekSeconds(-5, 120), 0);
+  assert.equal(clampSeekSeconds(45.8, 120), 45);
+  assert.equal(clampSeekSeconds(200, 120), 120);
+  assert.equal(clampSeekSeconds(35), 35);
+});
+
 

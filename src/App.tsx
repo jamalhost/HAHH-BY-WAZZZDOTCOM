@@ -63,7 +63,7 @@ import {
   submitLeaderboardEntry,
   syncUserAccountDocs,
 } from './lib/firestoreService';
-import { subscribeMyWalletCoins, syncWalletToCloud } from './lib/cosmeticsService';
+import { subscribeMyWalletCoins, syncPublicAppearanceToCloud, syncWalletToCloud } from './lib/cosmeticsService';
 import { submitBestRecordsForQuizRun } from './lib/bestRecordService';
 import {
   blockUser,
@@ -370,6 +370,7 @@ export default function App() {
   // Live cloud wallet sync so admin coin grants & cross-device purchases reflect immediately
   useEffect(() => {
     if (!user?.uid) return;
+    let initialPublished = false;
     const unsub = subscribeMyWalletCoins(user.uid, (cloudCoins, data) => {
       setWallet((prev) => {
         const nextOwned = Array.isArray(data.ownedIds)
@@ -383,6 +384,10 @@ export default function App() {
           customBadge: data.customBadge !== undefined ? data.customBadge : prev.customBadge,
         };
         saveCosmeticWallet(next);
+        if (!initialPublished) {
+          initialPublished = true;
+          void syncPublicAppearanceToCloud(user.uid, next);
+        }
         return next;
       });
     });

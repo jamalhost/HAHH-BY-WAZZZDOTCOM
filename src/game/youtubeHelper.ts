@@ -108,3 +108,20 @@ export function formatPlaybackTime(seconds: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+export function parseCustomPointDelta(raw: string): number | null {
+  const cleaned = raw.trim().replace(/[−–]/g, '-').replace(/^\+/, '');
+  if (!cleaned || !/^-?\d+$/.test(cleaned)) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(-500, Math.min(1000, Math.round(num)));
+}
+
+export function clampSeekSeconds(target: number, duration?: number): number {
+  if (!Number.isFinite(target) || target < 0) return 0;
+  if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) {
+    return Math.min(Math.floor(duration), Math.max(0, Math.floor(target)));
+  }
+  return Math.max(0, Math.floor(target));
+}
+
+

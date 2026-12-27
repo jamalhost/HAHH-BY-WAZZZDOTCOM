@@ -178,21 +178,95 @@ export async function fetchUserCoinsCloud(uid: string): Promise<number | null> {
   }
 }
 
+export interface PublicAppearance {
+  uid: string;
+  equipped: Record<CosmeticSlot, string>;
+  customBadge?: CosmeticWallet['customBadge'];
+  updatedAtMs: number;
+}
+
+const appearanceCache = new Map<string, { data: PublicAppearance | null; fetchedAt: number }>();
+const APPEARANCE_TTL_MS = 60_000;
+
+export async function syncPublicAppearanceToCloud(
+  uid: string,
+  wallet: Pick<CosmeticWallet, 'equipped' | 'customBadge'>
+): Promise<void> {
+  if (!uid) return;
+  const payload: PublicAppearance = {
+    uid,
+    equipped: {
+      frame: wallet.equipped?.frame || 'frame_default',
+      tv_theme: wallet.equipped?.tv_theme || 'tv_default',
+      profile_theme: wallet.equipped?.profile_theme || 'prof_default',
+      chat_badge: wallet.equipped?.chat_badge || 'badge_none',
+    },
+    customBadge: wallet.customBadge ?? null,
+    updatedAtMs: Date.now(),
+  };
+  appearanceCache.set(uid, { data: payload, fetchedAt: Date.now() });
+  try {
+    await setDoc(doc(db, 'public_appearance', uid), payload);
+  } catch {
+    // non-fatal offline fallback
+  }
+}
+
+export async function fetchPublicAppearancesMap(
+  uids: string[]
+): Promise<Record<string, PublicAppearance>> {
+  const unique = Array.from(new Set(uids.filter((u) => typeof u === 'string' && u.length > 0))).slice(0, 30);
+  const out: Record<string, PublicAppearance> = {};
+  const now = Date.now();
+  const toFetch: string[] = [];
+
+  for (const uid of unique) {
+    const cached = appearanceCache.get(uid);
+    if (cached && now - cached.fetchedAt < APPEARANCE_TTL_MS) {
+      if (cached.data) out[uid] = cached.data;
+    } else {
+      toFetch.push(uid);
+    }
+  }
+
+  await Promise.all(
+    toFetch.map(async (uid) => {
+      try {
+        const snap = await getDoc(doc(db, 'public_appearance', uid));
+        if (snap.exists()) {
+          const data = snap.data() as PublicAppearance;
+          appearanceCache.set(uid, { data, fetchedAt: Date.now() });
+          out[uid] = data;
+        } else {
+          appearanceCache.set(uid, { data: null, fetchedAt: Date.now() });
+        }
+      } catch {
+        // leave uncached on transient failure
+      }
+    })
+  );
+
+  return out;
+}
+
 export async function syncWalletToCloud(uid: string, wallet: CosmeticWallet): Promise<void> {
   if (!uid) return;
   try {
-    await setDoc(
-      doc(db, 'user_cosmetics', uid),
-      {
-        uid,
-        coins: Math.max(0, Math.min(1_000_000, Math.floor(wallet.coins))),
-        ownedIds: wallet.ownedIds.slice(0, 200),
-        equipped: wallet.equipped,
-        customBadge: wallet.customBadge ?? null,
-        updatedAtMs: Date.now(),
-      },
-      { merge: true }
-    );
+    await Promise.all([
+      setDoc(
+        doc(db, 'user_cosmetics', uid),
+        {
+          uid,
+          coins: Math.max(0, Math.min(1_000_000, Math.floor(wallet.coins))),
+          ownedIds: wallet.ownedIds.slice(0, 400),
+          equipped: wallet.equipped,
+          customBadge: wallet.customBadge ?? null,
+          updatedAtMs: Date.now(),
+        },
+        { merge: true }
+      ),
+      syncPublicAppearanceToCloud(uid, wallet),
+    ]);
   } catch {
     // non-fatal offline fallback
   }
@@ -253,7 +327,7 @@ export async function adjustUserCoinsAdmin(params: {
       uid,
       coins: nextCoins,
       ownedIds: Array.isArray(existing?.ownedIds)
-        ? existing!.ownedIds.slice(0, 200)
+        ? existing!.ownedIds.slice(0, 400)
         : ['frame_default', 'tv_default', 'prof_default', 'badge_none'],
       equipped: existing?.equipped || {
         frame: 'frame_default',

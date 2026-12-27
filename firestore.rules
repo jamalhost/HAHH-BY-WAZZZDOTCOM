@@ -1552,14 +1552,27 @@ service cloud.firestore {
       allow delete: if isValidId(itemId) && isSuperAdmin();
     }
 
-    // 60. Cloud Sync for User Cosmetics Wallet & Admin Coin Grants
+    // 60. Cloud Sync for User Cosmetics Wallet & Admin Coin Grants (PRIVATE: contains coins & ownedIds)
     match /user_cosmetics/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin())
         && incoming().uid == userId
         && incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 1000000
-        && incoming().ownedIds is list && incoming().ownedIds.size() <= 200
+        && incoming().ownedIds is list && incoming().ownedIds.size() <= 400
+        && incoming().equipped is map
+        && incoming().updatedAtMs is int;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 60b. Public Cosmetic Appearance (NO coins, NO ownedIds — safe to render in rooms & chat!)
+    match /public_appearance/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if false;
+      allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin())
+        && incoming().keys().hasAll(['uid', 'equipped', 'updatedAtMs'])
+        && incoming().keys().hasOnly(['uid', 'equipped', 'customBadge', 'updatedAtMs'])
+        && incoming().uid == userId
         && incoming().equipped is map
         && incoming().updatedAtMs is int;
       allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());

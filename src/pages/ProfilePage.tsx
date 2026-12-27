@@ -25,6 +25,7 @@ import {
   CosmeticItem,
   CUSTOM_BADGE_ID,
   getCosmeticById,
+  getCustomBadgeAnimClass,
   loadCosmeticWallet,
 } from '../game/upgradeStore';
 import { subscribeCustomCosmetics } from '../lib/cosmeticsService';
@@ -185,7 +186,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <span>{progress.displayName}</span>
                 {wallet.equipped.chat_badge === CUSTOM_BADGE_ID && wallet.customBadge ? (
                   <span
-                    className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold tracking-wide"
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold tracking-wide ${getCustomBadgeAnimClass(wallet.customBadge.animation)}`}
                     style={{
                       backgroundColor: wallet.customBadge.bgHex,
                       color: wallet.customBadge.textHex,

@@ -13,12 +13,18 @@ import {
 import {
   applyAnswersToSmartReview,
   buyCosmeticItem,
+  buyCustomBadge,
   calculateCoinsEarned,
   computeCategoryAccuracyStats,
+  COSMETIC_CATALOG,
   createDefaultWallet,
   createEmptySmartReview,
+  CUSTOM_BADGE_ID,
+  CUSTOM_BADGE_PRICE,
   equipCosmeticItem,
+  getCustomBadgeAnimClass,
   getDueReviewQuestionIds,
+  normalizeCustomBadgeAnimation,
   searchGlobalItems,
   validateCommunityQuestion,
 } from './upgradeStore.ts';
@@ -67,6 +73,34 @@ test('Cosmetic shop handles coins, purchase, duplicate guard, and equip safely',
 
   const reequipped = equipCosmeticItem(bought.wallet, 'frame_default');
   assert.equal(reequipped.equipped.frame, 'frame_default');
+});
+
+test('Expanded cosmetic catalog has rich static and animated items with unique IDs across all slots', () => {
+  const ids = new Set(COSMETIC_CATALOG.map((c) => c.id));
+  assert.equal(ids.size, COSMETIC_CATALOG.length, 'Duplicate cosmetic ID detected');
+  assert.ok(COSMETIC_CATALOG.length >= 160);
+
+  for (const slot of ['frame', 'tv_theme', 'profile_theme', 'chat_badge'] as const) {
+    const inSlot = COSMETIC_CATALOG.filter((c) => c.slot === slot);
+    const staticCount = inSlot.filter((c) => !c.isAnimated).length;
+    const animCount = inSlot.filter((c) => Boolean(c.isAnimated)).length;
+    assert.ok(staticCount >= 20, `${slot} static count ${staticCount} < 20`);
+    assert.ok(animCount >= 16, `${slot} animated count ${animCount} < 16`);
+  }
+
+  const richWallet = { ...createDefaultWallet(), coins: CUSTOM_BADGE_PRICE + 50 };
+  const customRes = buyCustomBadge(richWallet, {
+    text: 'raja kuis',
+    bgHex: '#111827',
+    textHex: '#FACC15',
+    animation: 'rgb',
+  });
+  assert.equal(customRes.ok, true);
+  assert.equal(customRes.wallet.equipped.chat_badge, CUSTOM_BADGE_ID);
+  assert.equal(customRes.wallet.customBadge?.text, 'RAJA KUIS');
+  assert.equal(customRes.wallet.customBadge?.animation, 'rgb');
+  assert.ok(getCustomBadgeAnimClass('rgb').includes('cos-cbadge-rgb'));
+  assert.equal(normalizeCustomBadgeAnimation('invalid_fx'), 'none');
 });
 
 test('Smart review tracks wrong answers and masters after 2 consecutive correct reviews', () => {
