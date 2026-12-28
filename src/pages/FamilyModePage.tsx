@@ -146,6 +146,10 @@ import { FamilyCustomDeckEditor } from '../components/family/FamilyCustomDeckEdi
 import { FamilySoundboard } from '../components/family/FamilySoundboard';
 import { FamilyHostRemote } from '../components/family/FamilyHostRemote';
 import { FamilyYouTubePlayer } from '../components/family/FamilyYouTubePlayer';
+import { HostSoundboardBar, FloatingEmojiLayer } from '../components/HostSoundboardBar';
+import { TeamBattlePanel } from '../components/TeamBattlePanel';
+import { fetchPlaylistByCode } from '../lib/playlistService';
+import { sanitizePlaylistCode } from '../game/featuresStore';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerTitleBadge } from '../components/PlayerTitleBadge';
 import { FlagIcon } from '../components/FlagIcon';
@@ -270,6 +274,9 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
   const [ytCustomDelta, setYtCustomDelta] = useState<string>('');
   const [historyList, setHistoryList] = useState<FamilyRoomHistoryEntry[]>(() => loadFamilyHistory());
   const [showHistory, setShowHistory] = useState<boolean>(false);
+  const [plImportCode, setPlImportCode] = useState<string>('');
+  const [plImportBusy, setPlImportBusy] = useState<boolean>(false);
+  const [plImportMsg, setPlImportMsg] = useState<string | null>(null);
 
   // Player join form
   const [joinCode, setJoinCode] = useState<string>(normalizeRoomCode(initialRoomCode));
@@ -1222,22 +1229,28 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
             ))}
           </div>
           {gameVariant === 'team' && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Jumlah Tim:</span>
-              {[2, 3, 4].map((tc) => (
-                <button
-                  key={tc}
-                  type="button"
-                  onClick={() => setTeamCount(tc)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                    teamCount === tc
-                      ? 'bg-[#2563EB] text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700'
-                  }`}
-                >
-                  {tc} Tim
-                </button>
-              ))}
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Jumlah Tim:</span>
+                {[2, 3, 4].map((tc) => (
+                  <button
+                    key={tc}
+                    type="button"
+                    onClick={() => setTeamCount(tc)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                      teamCount === tc
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700'
+                    }`}
+                  >
+                    {tc} Tim
+                  </button>
+                ))}
+              </div>
+              <TeamBattlePanel
+                teamCount={Math.min(4, Math.max(2, teamCount)) as 2 | 3 | 4}
+                soundEnabled={soundEnabled}
+              />
             </div>
           )}
           {gameVariant === 'survival_family' && (
@@ -1511,6 +1524,59 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
             />
             🎲 Taruhan Poin di Soal Terakhir (Final Jeopardy)
           </label>
+        </div>
+
+        <div className="rounded-2xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/30 p-3.5 space-y-2">
+          <p className="text-xs font-extrabold text-indigo-800 dark:text-indigo-200">
+            📦 Impor Playlist Soal Kustom (Kode 6 Karakter)
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              maxLength={6}
+              value={plImportCode}
+              onChange={(e) => setPlImportCode(sanitizePlaylistCode(e.target.value))}
+              placeholder="Contoh: PL7K2M"
+              className="flex-1 min-w-[140px] rounded-xl border border-indigo-200 bg-white dark:bg-slate-900 px-3 py-2 font-mono font-black uppercase text-xs"
+            />
+            <button
+              type="button"
+              disabled={plImportBusy}
+              onClick={async () => {
+                setPlImportMsg(null);
+                const code = sanitizePlaylistCode(plImportCode);
+                if (code.length < 4) {
+                  setPlImportMsg('Masukkan kode 6 karakter yang valid.');
+                  return;
+                }
+                setPlImportBusy(true);
+                try {
+                  const found = await fetchPlaylistByCode(code);
+                  if (!found) {
+                    setPlImportMsg(`Playlist "${code}" tidak ditemukan.`);
+                    return;
+                  }
+                  const mapped: FamilyCustomQuestion[] = found.questions.slice(0, 15).map((q, idx) => ({
+                    id: `pl_${found.code}_${idx}`,
+                    question: q.question,
+                    options: q.options,
+                    answerIndex: q.correctIndex,
+                    category: found.category,
+                  }));
+                  setCustomQuestions(mapped);
+                  setCustomOnly(true);
+                  setPlImportCode('');
+                  setPlImportMsg(`✅ Berhasil memuat "${found.title}" (${mapped.length} soal)!`);
+                } finally {
+                  setPlImportBusy(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+            >
+              {plImportBusy ? 'Memuat...' : 'Muat Playlist'}
+            </button>
+          </div>
+          {plImportMsg && <p className="text-[11px] font-bold text-indigo-800 dark:text-indigo-200">{plImportMsg}</p>}
         </div>
 
         <FamilyCustomDeckEditor
@@ -1897,23 +1963,57 @@ export const FamilyModePage: React.FC<FamilyModePageProps> = ({
 
               {room.gameVariant === 'youtube_quiz' ? (
                 <div className="space-y-4">
-                  <FamilyYouTubePlayer
-                    videoId={room.youtubeVideoId || ''}
-                    playing={Boolean(room.youtubePlaying)}
-                    buzzedByName={room.phase === 'buzzed' ? room.buzzerWinnerName : undefined}
-                    manualMode={ytManualMode}
-                    canControl={isHostAuthorized}
-                    onToggleManualMode={toggleYtManualMode}
-                    onManualPlayPause={
-                      isHostAuthorized
-                        ? (playNow) => {
-                            setFamilyYouTubePlaying(room.code, playNow).catch((err) => {
-                              setYtNotice(err instanceof Error ? err.message : 'Gagal mengatur video.');
-                            });
-                          }
-                        : undefined
-                    }
-                  />
+                  <div className="relative rounded-3xl overflow-hidden">
+                    <FamilyYouTubePlayer
+                      videoId={room.youtubeVideoId || ''}
+                      playing={Boolean(room.youtubePlaying)}
+                      buzzedByName={room.phase === 'buzzed' ? room.buzzerWinnerName : undefined}
+                      manualMode={ytManualMode}
+                      canControl={isHostAuthorized}
+                      onToggleManualMode={toggleYtManualMode}
+                      onManualPlayPause={
+                        isHostAuthorized
+                          ? (playNow) => {
+                              setFamilyYouTubePlaying(room.code, playNow).catch((err) => {
+                                setYtNotice(err instanceof Error ? err.message : 'Gagal mengatur video.');
+                              });
+                            }
+                          : undefined
+                      }
+                    />
+                    <FloatingEmojiLayer
+                      items={reactions.slice(-6).map((rx, idx) => ({
+                        id: rx.id || `rx_${idx}`,
+                        emoji: rx.emoji,
+                        leftPct: 12 + ((idx * 17) % 74),
+                        sender: rx.senderName,
+                      }))}
+                    />
+                  </div>
+
+                  {/* Auto-popup Mini Scoreboard while YouTube video is paused */}
+                  {!room.youtubePlaying && sortedPlayers.length > 0 && (
+                    <div className="rounded-2xl bg-slate-900/90 border border-[#FACC15]/50 p-3 flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-[#FACC15] mr-1">
+                        Skor Sementara:
+                      </span>
+                      {sortedPlayers.slice(0, 6).map((p, idx) => (
+                        <span
+                          key={p.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/10 text-white text-xs font-bold"
+                        >
+                          <span className="text-[#FACC15]">#{idx + 1}</span>
+                          <span>{p.displayName}</span>
+                          <span className="font-mono text-emerald-300">{p.score}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Offline Watch Party Host Soundboard */}
+                  {isHostAuthorized && (
+                    <HostSoundboardBar soundEnabled={soundEnabled} compact />
+                  )}
 
                   {/* Buzzer Winner Banner + Signed Betul / Salah Controls */}
                   {(room.phase === 'buzzed' || room.phase === 'voting') && room.buzzerWinnerId && (

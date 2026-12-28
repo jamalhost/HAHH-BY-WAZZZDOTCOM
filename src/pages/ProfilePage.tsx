@@ -28,7 +28,15 @@ import {
   getCustomBadgeAnimClass,
   loadCosmeticWallet,
 } from '../game/upgradeStore';
-import { subscribeCustomCosmetics } from '../lib/cosmeticsService';
+import { subscribeCustomCosmetics, syncPublicAppearanceToCloud } from '../lib/cosmeticsService';
+import {
+  ACTIVITY_STATUS_PRESETS,
+  ExtraAppearancePrefs,
+  getNameStyleClass,
+  loadExtraAppearance,
+  saveExtraAppearance,
+} from '../game/featuresStore';
+import { TournamentMedalsShelf } from '../components/TournamentMedalsShelf';
 import {
   createDefaultExtendedProfile,
   deleteMyAccountRecords,
@@ -150,6 +158,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   };
 
   const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
+  const [extraPrefs, setExtraPrefs] = useState<ExtraAppearancePrefs>(() => loadExtraAppearance());
+  const [statusDraft, setStatusDraft] = useState<string>(() => loadExtraAppearance().activityStatus || '');
   React.useEffect(() => {
     return subscribeCustomCosmetics(setAdminCosmetics);
   }, []);
@@ -161,6 +171,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     wallet.equipped.chat_badge === CUSTOM_BADGE_ID && wallet.customBadge
       ? null
       : getCosmeticById(wallet.equipped.chat_badge, adminCosmetics);
+  const nameStyleCls = getNameStyleClass(extraPrefs.nameStyle);
 
   return (
     <div className="space-y-6">
@@ -183,7 +194,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 {user ? 'Akun Google Terhubung' : 'Mode Tamu (Lokal)'}
               </p>
               <h1 className="font-display font-extrabold text-2xl text-slate-900 dark:text-white flex flex-wrap items-center gap-2 whitespace-nowrap">
-                <span>{progress.displayName}</span>
+                <span className={nameStyleCls}>{progress.displayName}</span>
+                {extraPrefs.customTitle && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold leading-none">
+                    ✦ {extraPrefs.customTitle}
+                  </span>
+                )}
                 {wallet.equipped.chat_badge === CUSTOM_BADGE_ID && wallet.customBadge ? (
                   <span
                     className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold tracking-wide ${getCustomBadgeAnimClass(wallet.customBadge.animation)}`}
@@ -351,6 +367,69 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           <p className="mt-1 font-display font-extrabold text-2xl text-[#A855F7] tabular-nums">
             {progress.dailyStreak} hari
           </p>
+        </div>
+      </section>
+
+      {/* Activity Status & Tournament Medals */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-5 space-y-3">
+          <h2 className="font-display font-extrabold text-base text-slate-900 dark:text-white">
+            Status Aktivitas (Tampil ke Teman)
+          </h2>
+          <div className="flex flex-wrap gap-1.5">
+            {ACTIVITY_STATUS_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  setStatusDraft(preset);
+                  const next = { ...extraPrefs, activityStatus: preset };
+                  saveExtraAppearance(next);
+                  setExtraPrefs(next);
+                  if (user?.uid) void syncPublicAppearanceToCloud(user.uid, wallet);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                  extraPrefs.activityStatus === preset
+                    ? 'bg-[#111827] text-[#FACC15] border-[#FACC15]'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              maxLength={48}
+              value={statusDraft}
+              onChange={(e) => setStatusDraft(e.target.value)}
+              placeholder="Tulis status singkat..."
+              className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = { ...extraPrefs, activityStatus: statusDraft.trim().slice(0, 48) };
+                saveExtraAppearance(next);
+                setExtraPrefs(next);
+                if (user?.uid) void syncPublicAppearanceToCloud(user.uid, wallet);
+                setSavedNotice(true);
+                setTimeout(() => setSavedNotice(false), 1800);
+              }}
+              className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-black cursor-pointer"
+            >
+              Simpan
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-5 space-y-3">
+          <h2 className="font-display font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#FACC15]" />
+            Lemari Medali Turnamen ({extraPrefs.medals.length})
+          </h2>
+          <TournamentMedalsShelf medals={extraPrefs.medals} />
         </div>
       </section>
 

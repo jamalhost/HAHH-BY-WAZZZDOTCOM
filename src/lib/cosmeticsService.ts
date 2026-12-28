@@ -15,6 +15,7 @@ import {
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from './firebase';
 import type { CosmeticItem, CosmeticSlot, CosmeticWallet } from '../game/upgradeStore';
+import { loadExtraAppearance, TournamentMedal } from '../game/featuresStore';
 
 export interface CustomCosmeticDoc extends CosmeticItem {
   createdByUid?: string;
@@ -182,6 +183,11 @@ export interface PublicAppearance {
   uid: string;
   equipped: Record<CosmeticSlot, string>;
   customBadge?: CosmeticWallet['customBadge'];
+  nameStyle?: string;
+  entranceEffect?: string;
+  customTitle?: string;
+  activityStatus?: string;
+  medals?: TournamentMedal[];
   updatedAtMs: number;
 }
 
@@ -194,6 +200,7 @@ export async function syncPublicAppearanceToCloud(
   wallet: Pick<CosmeticWallet, 'equipped' | 'customBadge'>
 ): Promise<void> {
   if (!uid) return;
+  const extra = loadExtraAppearance();
   const payload: PublicAppearance = {
     uid,
     equipped: {
@@ -203,6 +210,18 @@ export async function syncPublicAppearanceToCloud(
       chat_badge: wallet.equipped?.chat_badge || 'badge_none',
     },
     customBadge: wallet.customBadge ?? null,
+    nameStyle: (extra.nameStyle || 'name_default').slice(0, 40),
+    entranceEffect: (extra.entranceEffect || 'ent_none').slice(0, 40),
+    customTitle: (extra.customTitle || '').slice(0, 20),
+    activityStatus: (extra.activityStatus || '').slice(0, 48),
+    medals: Array.isArray(extra.medals)
+      ? extra.medals.slice(0, 24).map((m) => ({
+          id: String(m.id || '').slice(0, 40),
+          tournamentName: String(m.tournamentName || 'Turnamen').slice(0, 48),
+          rank: m.rank === 1 || m.rank === 2 || m.rank === 3 ? m.rank : 3,
+          awardedAtMs: typeof m.awardedAtMs === 'number' ? m.awardedAtMs : Date.now(),
+        }))
+      : [],
     updatedAtMs: Date.now(),
   };
   appearanceCache.set(uid, { data: payload, fetchedAt: Date.now() });

@@ -37,6 +37,8 @@ import {
   getPlayerProfileThemeClass,
   isDarkPlayerProfileTheme,
   PlayerChatBadge,
+  PlayerCustomTitleBadge,
+  PlayerStyledName,
   resolvePlayerAppearance,
   usePublicAppearances,
 } from '../components/PlayerCosmeticUI';
@@ -704,7 +706,8 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                                 darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
                               }`}
                             >
-                              <span className="truncate">{result.displayName}</span>
+                              <PlayerStyledName name={result.displayName} appearance={app} className="truncate" />
+                              <PlayerCustomTitleBadge appearance={app} />
                               <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                             </p>
                             <p className={`text-xs truncate ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
@@ -897,7 +900,8 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                                 darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
                               }`}
                             >
-                              <span className="truncate">{friendName}</span>
+                              <PlayerStyledName name={friendName} appearance={app} className="truncate" />
+                              <PlayerCustomTitleBadge appearance={app} />
                               <PlayerChatBadge appearance={app} adminCosmetics={adminCosmetics} />
                             </p>
                             <p className={`text-xs truncate ${darkProf ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
@@ -905,6 +909,11 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
                               {ext ? ` · Level ${ext.level}` : ''}
                               {ext?.username ? ` · @${ext.username}` : ''}
                             </p>
+                            {app?.activityStatus && (
+                              <p className={`text-[11px] font-bold truncate ${darkProf ? 'text-amber-300' : 'text-indigo-600 dark:text-indigo-300'}`}>
+                                {app.activityStatus}
+                              </p>
+                            )}
                           </div>
                         </button>
                       </div>

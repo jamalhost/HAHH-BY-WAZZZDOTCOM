@@ -30,9 +30,12 @@ import {
   getPlayerProfileThemeClass,
   isDarkPlayerProfileTheme,
   PlayerChatBadge,
+  PlayerCustomTitleBadge,
+  PlayerStyledName,
   resolvePlayerAppearance,
   usePublicAppearances,
 } from '../components/PlayerCosmeticUI';
+import { TournamentMedalsShelf } from '../components/TournamentMedalsShelf';
 
 interface PublicProfileModalProps {
   targetUid: string | null;
@@ -227,7 +230,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                         darkProf ? 'text-white' : 'text-slate-900 dark:text-white'
                       }`}
                     >
-                      <span className="truncate">{profile.displayName}</span>
+                      <PlayerStyledName name={profile.displayName} appearance={targetApp} className="truncate" />
+                      <PlayerCustomTitleBadge appearance={targetApp} />
                       <PlayerChatBadge appearance={targetApp} adminCosmetics={adminCosmetics} />
                       <PlayerTitleBadge uid={profile.uid} />
                     </p>
@@ -237,10 +241,20 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({
                     <p className={`text-xs mt-0.5 ${darkProf ? 'text-slate-200' : 'text-slate-500'}`}>
                       Level {profile.level} · {profile.xp.toLocaleString('id-ID')} XP
                     </p>
+                    {targetApp?.activityStatus && (
+                      <p className={`text-[11px] font-bold mt-0.5 ${darkProf ? 'text-amber-300' : 'text-indigo-700'}`}>
+                        {targetApp.activityStatus}
+                      </p>
+                    )}
                     {profile.visibility?.bio !== false && profile.bio && (
                       <p className={`text-xs mt-2 ${darkProf ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
                         {profile.bio}
                       </p>
+                    )}
+                    {targetApp?.medals && targetApp.medals.length > 0 && (
+                      <div className="mt-2">
+                        <TournamentMedalsShelf medals={targetApp.medals} compact />
+                      </div>
                     )}
                   </div>
                 </div>

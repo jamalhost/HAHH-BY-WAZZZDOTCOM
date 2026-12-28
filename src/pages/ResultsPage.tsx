@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Share2,
   Smartphone,
+  Swords,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -145,6 +146,14 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({
             >
               <RotateCcw className="w-4 h-4" />
               Main Lagi
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('multiplayer')}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-display font-extrabold text-sm px-5 py-3.5 border-2 border-[#111827] cursor-pointer"
+            >
+              <Swords className="w-4 h-4" />
+              Tantang Lagi
             </button>
             <button
               type="button"

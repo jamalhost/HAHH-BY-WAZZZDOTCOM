@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
+  Award,
   Calendar,
+  Clock,
   Crown,
   Gamepad2,
   Loader2,
   ShieldCheck,
+  Shuffle,
   Swords,
   Trophy,
   UserPlus,
@@ -25,6 +28,14 @@ import {
   subscribeTournaments,
 } from '../lib/eventTournamentService';
 import { sortTournamentStandings } from '../game/tournament';
+import {
+  awardTournamentMedal,
+  loadExtraAppearance,
+  saveExtraAppearance,
+} from '../game/featuresStore';
+import { syncPublicAppearanceToCloud } from '../lib/cosmeticsService';
+import { loadCosmeticWallet } from '../game/upgradeStore';
+import { playPartySfx } from '../game/partySoundboard';
 
 const STATUS_BADGE: Record<TournamentDoc['status'], { label: string; cls: string }> = {
   draft: { label: 'Draft', cls: 'bg-slate-200 text-slate-700' },
@@ -59,6 +70,88 @@ export const TournamentsPage: React.FC<TournamentsPageProps> = ({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Local Mini Auto-Bracket Generator (4 or 8 players)
+  const [miniName, setMiniName] = useState('Piala Keluarga Akhir Pekan');
+  const [miniRawPlayers, setMiniRawPlayers] = useState(
+    `${progress.displayName || 'Aku'}\nAyah\nIbu\nAdik`
+  );
+  const [miniSize, setMiniSize] = useState<4 | 8>(4);
+  const [miniRounds, setMiniRounds] = useState<Array<Array<{ a: string; b: string; winner?: string }>>>([]);
+  const [miniChampion, setMiniChampion] = useState<string | null>(null);
+  const [medalClaimed, setMedalClaimed] = useState(false);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const formatCountdown = (targetMs: number) => {
+    const diff = targetMs - nowMs;
+    if (diff <= 0) return 'Sudah dimulai';
+    const d = Math.floor(diff / 86_400_000);
+    const h = Math.floor((diff % 86_400_000) / 3_600_000);
+    const m = Math.floor((diff % 3_600_000) / 60_000);
+    const s = Math.floor((diff % 60_000) / 1000);
+    if (d > 0) return `${d}h ${h}j ${m}m`;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const generateMiniBracket = () => {
+    const list = miniRawPlayers
+      .split(/\n|,/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    while (list.length < miniSize) list.push(`Pemain ${list.length + 1}`);
+    const picked = list.slice(0, miniSize);
+    for (let i = picked.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [picked[i], picked[j]] = [picked[j], picked[i]];
+    }
+    const r1: Array<{ a: string; b: string; winner?: string }> = [];
+    for (let i = 0; i < picked.length; i += 2) {
+      r1.push({ a: picked[i], b: picked[i + 1] });
+    }
+    setMiniRounds([r1]);
+    setMiniChampion(null);
+    setMedalClaimed(false);
+    playPartySfx('ding', true);
+  };
+
+  const pickMiniWinner = (roundIdx: number, matchIdx: number, winner: string) => {
+    setMiniRounds((prev) => {
+      const next = prev.map((r) => r.map((m) => ({ ...m })));
+      next[roundIdx][matchIdx].winner = winner;
+      const curRound = next[roundIdx];
+      if (curRound.every((m) => Boolean(m.winner))) {
+        if (curRound.length === 1) {
+          setMiniChampion(winner);
+          playPartySfx('fanfare', true);
+        } else {
+          const nextRound: Array<{ a: string; b: string; winner?: string }> = [];
+          for (let i = 0; i < curRound.length; i += 2) {
+            nextRound.push({ a: curRound[i].winner!, b: curRound[i + 1].winner! });
+          }
+          if (next.length === roundIdx + 1) next.push(nextRound);
+          else next[roundIdx + 1] = nextRound;
+        }
+      }
+      return next;
+    });
+  };
+
+  const claimMiniMedal = (rank: 1 | 2 | 3) => {
+    if (medalClaimed) return;
+    const updated = awardTournamentMedal(loadExtraAppearance(), miniName, rank);
+    saveExtraAppearance(updated);
+    if (user?.uid) {
+      void syncPublicAppearanceToCloud(user.uid, loadCosmeticWallet());
+    }
+    setMedalClaimed(true);
+    setNotice(`Medali Juara #${rank} "${miniName}" tersimpan permanen di profilmu!`);
+    playPartySfx('fanfare', true);
+  };
 
   useEffect(() => {
     return subscribeTournaments((items) => {
@@ -234,12 +327,9 @@ export const TournamentsPage: React.FC<TournamentsPageProps> = ({
                     <p className="font-bold mt-0.5">{participants.length}/{selected.maxParticipants}</p>
                   </div>
                   <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
-                    <p className="text-slate-500 flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> Mulai</p>
-                    <p className="font-bold mt-0.5">
-                      {new Date(selected.startTimeMs).toLocaleDateString('id-ID', {
-                        day: 'numeric',
-                        month: 'short',
-                      })}
+                    <p className="text-slate-500 flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Hitung Mundur</p>
+                    <p className="font-mono font-bold mt-0.5 text-[#2563EB]">
+                      {formatCountdown(selected.startTimeMs)}
                     </p>
                   </div>
                   <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
@@ -354,6 +444,126 @@ export const TournamentsPage: React.FC<TournamentsPageProps> = ({
           )}
         </div>
       )}
+
+      {/* Mini Auto-Bracket Generator (Local / Family / Friends) */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-[#111827] dark:border-slate-700 p-5 sm:p-6 space-y-4 hah-card-shadow-soft">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-extrabold text-xl text-slate-900 dark:text-white flex items-center gap-2">
+              <Swords className="w-5 h-5 text-purple-600" />
+              Turnamen Mini Otomatis (Lokal 4 / 8 Pemain)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Cocok untuk kumpul keluarga atau teman. Pilih pemenang tiap duel &amp; raih medali permanen di profil!
+            </p>
+          </div>
+          <div className="flex gap-1.5">
+            {([4, 8] as Array<4 | 8>).map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setMiniSize(n)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+                  miniSize === n ? 'bg-[#111827] text-[#FACC15]' : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {n} Pemain
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
+          <div className="space-y-2 md:col-span-2">
+            <input
+              type="text"
+              value={miniName}
+              maxLength={48}
+              onChange={(e) => setMiniName(e.target.value)}
+              placeholder="Nama Turnamen Mini"
+              className="w-full rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-bold text-slate-900 dark:text-white"
+            />
+            <textarea
+              value={miniRawPlayers}
+              onChange={(e) => setMiniRawPlayers(e.target.value)}
+              rows={2}
+              placeholder="Nama peserta (pisah baris atau koma)"
+              className="w-full rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={generateMiniBracket}
+            className="w-full py-4 rounded-2xl bg-[#FACC15] hover:bg-yellow-300 text-[#111827] border-2 border-[#111827] font-display font-black text-sm flex items-center justify-center gap-2 cursor-pointer shadow"
+          >
+            <Shuffle className="w-4 h-4" />
+            Acak Bracket Otomatis
+          </button>
+        </div>
+
+        {miniRounds.length > 0 && (
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {miniRounds.map((round, rIdx) => (
+              <div key={rIdx} className="min-w-[210px] space-y-2.5">
+                <p className="text-xs font-black uppercase text-purple-600">
+                  {round.length === 1 ? 'FINAL' : `Babak ${rIdx + 1}`}
+                </p>
+                {round.map((m, mIdx) => (
+                  <div key={mIdx} className="rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5">
+                    {[m.a, m.b].map((pName) => {
+                      const won = m.winner === pName;
+                      return (
+                        <button
+                          key={pName}
+                          type="button"
+                          onClick={() => pickMiniWinner(rIdx, mIdx, pName)}
+                          className={`w-full px-3 py-2 rounded-xl text-left text-xs font-bold flex items-center justify-between cursor-pointer transition ${
+                            won
+                              ? 'bg-emerald-500 text-white'
+                              : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white hover:bg-amber-50'
+                          }`}
+                        >
+                          <span className="truncate">{pName}</span>
+                          {won && <Crown className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {miniChampion && (
+          <div className="rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-200 border-2 border-[#111827] p-4 flex flex-wrap items-center justify-between gap-3 text-[#111827]">
+            <div className="flex items-center gap-3">
+              <Trophy className="w-8 h-8" />
+              <div>
+                <p className="text-[10px] font-black uppercase">Juara {miniName}</p>
+                <p className="font-display text-xl font-black">{miniChampion}</p>
+              </div>
+            </div>
+            {!medalClaimed ? (
+              <div className="flex flex-wrap gap-1.5">
+                {([1, 2, 3] as Array<1 | 2 | 3>).map((rk) => (
+                  <button
+                    key={rk}
+                    type="button"
+                    onClick={() => claimMiniMedal(rk)}
+                    className="px-3 py-1.5 rounded-xl bg-[#111827] text-[#FACC15] text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Award className="w-3.5 h-3.5" /> Klaim Medali #{rk}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs font-black text-emerald-800">✓ Medali tersimpan di profil!</span>
+            )}
+          </div>
+        )}
+      </section>
+
       <InviteFriendModal
         open={inviteOpen}
         myUid={user?.uid || ''}

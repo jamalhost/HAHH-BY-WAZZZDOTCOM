@@ -1,4 +1,5 @@
 import React from 'react';
+import { User as FirebaseUser } from 'firebase/auth';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -7,8 +8,10 @@ import {
   Film,
   Flame,
   Gamepad2,
+  Gift,
   Globe,
   HelpCircle,
+  ListPlus,
   Megaphone,
   Play,
   Sparkles,
@@ -26,8 +29,9 @@ import {
   SoloPlayMode,
 } from '../types';
 import { computeLevelFromXp, getTodayKey } from '../game/engine';
-import { AdminAbuseEvent } from '../types/social';
+import { AdminAbuseEvent, ExtendedUserProfile } from '../types/social';
 import { AdminEventBanner } from '../components/AdminEventBanner';
+import { OnlineFriendsStrip } from '../components/OnlineFriendsStrip';
 import { sanitizeAnnouncementMediaUrl } from '../game/announcementMedia';
 
 interface HomePageProps {
@@ -45,6 +49,10 @@ interface HomePageProps {
   onOpenTutorial?: () => void;
   onOpenIntro?: () => void;
   challengeBannerScore?: number | null;
+  user?: FirebaseUser | null;
+  canSpinDaily?: boolean;
+  onOpenSpinWheel?: () => void;
+  onQuickInviteFriend?: (friend: ExtendedUserProfile) => void;
 }
 
 const HERO_MASCOT = '/src/assets/images/hero_mascot_hah_1797689769269.jpg';
@@ -63,6 +71,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenTutorial,
   onOpenIntro,
   challengeBannerScore,
+  user = null,
+  canSpinDaily = false,
+  onOpenSpinWheel,
+  onQuickInviteFriend,
 }) => {
   const levelInfo = computeLevelFromXp(progress.xp);
   const todayKey = getTodayKey();
@@ -231,6 +243,79 @@ export const HomePage: React.FC<HomePageProps> = ({
           </p>
         </div>
       </section>
+
+      {/* Daily Spin Wheel + Quick Upgrades Strip */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {onOpenSpinWheel && (
+          <button
+            type="button"
+            onClick={onOpenSpinWheel}
+            className="text-left rounded-2xl bg-gradient-to-r from-indigo-900 via-purple-900 to-fuchsia-900 text-white border-2 border-[#FACC15] p-4 flex items-center gap-3 hover:-translate-y-0.5 transition cursor-pointer shadow-md"
+          >
+            <div className={`w-11 h-11 rounded-2xl bg-[#FACC15] text-[#111827] flex items-center justify-center shrink-0 ${canSpinDaily ? 'animate-bounce' : ''}`}>
+              <Gift className="w-6 h-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <p className="font-display font-extrabold text-sm">Spin Wheel Harian</p>
+                {canSpinDaily && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#111827] text-[9px] font-black">
+                    GRATIS
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-purple-100 truncate">
+                {canSpinDaily ? 'Putar sekarang & menangkan hingga 500 koin!' : 'Sudah diputar hari ini • cek hitung mundur'}
+              </p>
+            </div>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onNavigate('smart_review')}
+          className="text-left rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-4 flex items-center gap-3 hover:border-[#2563EB] hover:-translate-y-0.5 transition cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <Zap className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-display font-extrabold text-sm text-slate-900 dark:text-white">
+              Latihan Kilat &amp; Statistik
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              Grafik akurasi 7 hari &amp; fokus kategori lemah
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('creator')}
+          className="text-left rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-4 flex items-center gap-3 hover:border-[#A855F7] hover:-translate-y-0.5 transition cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+            <ListPlus className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-display font-extrabold text-sm text-slate-900 dark:text-white">
+              Playlist Soal Kustom
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              Buat paket kuis &amp; bagikan lewat kode 6 karakter
+            </p>
+          </div>
+        </button>
+      </section>
+
+      {/* Online Friends & Activity Status Showcase */}
+      {user && (
+        <OnlineFriendsStrip
+          user={user}
+          onOpenFriends={() => onNavigate('friends')}
+          onQuickInvite={onQuickInviteFriend}
+        />
+      )}
 
       {/* Active Announcements from Firestore (if any) */}
       {announcements.length > 0 && (

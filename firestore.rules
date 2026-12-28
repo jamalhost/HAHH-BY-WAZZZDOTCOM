@@ -1571,9 +1571,24 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin())
         && incoming().keys().hasAll(['uid', 'equipped', 'updatedAtMs'])
-        && incoming().keys().hasOnly(['uid', 'equipped', 'customBadge', 'updatedAtMs'])
+        && incoming().keys().hasOnly([
+          'uid',
+          'equipped',
+          'customBadge',
+          'nameStyle',
+          'entranceEffect',
+          'customTitle',
+          'activityStatus',
+          'medals',
+          'updatedAtMs'
+        ])
         && incoming().uid == userId
         && incoming().equipped is map
+        && (!('nameStyle' in incoming()) || (incoming().nameStyle is string && incoming().nameStyle.size() <= 40))
+        && (!('entranceEffect' in incoming()) || (incoming().entranceEffect is string && incoming().entranceEffect.size() <= 40))
+        && (!('customTitle' in incoming()) || (incoming().customTitle is string && incoming().customTitle.size() <= 20))
+        && (!('activityStatus' in incoming()) || (incoming().activityStatus is string && incoming().activityStatus.size() <= 48))
+        && (!('medals' in incoming()) || (incoming().medals is list && incoming().medals.size() <= 24))
         && incoming().updatedAtMs is int;
       allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
     }
@@ -1592,6 +1607,19 @@ service cloud.firestore {
         && incoming().imageUrl is string && incoming().imageUrl.size() <= 185000
         && incoming().createdAtMs is int;
       allow delete: if isValidId(cosmeticId) && isAdmin();
+    }
+
+    // 62. Shareable Custom Quiz Playlists (lookup by exact 6-char share code only)
+    match /custom_playlists/{code} {
+      allow get: if isValidRoomCode(code);
+      allow list: if false;
+      allow create, update: if isValidRoomCode(code) && isVerifiedUser()
+        && incoming().authorUid == request.auth.uid
+        && incoming().code == code
+        && incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 60
+        && incoming().questions is list && incoming().questions.size() >= 2 && incoming().questions.size() <= 20;
+      allow delete: if isValidRoomCode(code)
+        && (isSuperAdmin() || (isVerifiedUser() && existing().authorUid == request.auth.uid));
     }
   }
 }

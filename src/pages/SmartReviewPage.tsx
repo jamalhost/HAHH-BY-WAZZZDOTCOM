@@ -1,16 +1,18 @@
 import React, { useMemo } from 'react';
 import { ArrowLeft, Brain, CheckCircle2, Play, RotateCcw, Target } from 'lucide-react';
-import { CategoryId, Question } from '../types';
+import { CategoryId, PlayerHistoryEntry, Question } from '../types';
 import {
   computeCategoryAccuracyStats,
   getDueReviewQuestionIds,
   SmartReviewState,
 } from '../game/upgradeStore';
 import { CATEGORY_META } from '../game/engine';
+import { WeeklyStatsChart } from '../components/WeeklyStatsChart';
 
 interface SmartReviewPageProps {
   allQuestions: Question[];
   reviewState: SmartReviewState;
+  history?: PlayerHistoryEntry[];
   onStartReviewSession: (questions: Question[]) => void;
   onStartCategoryPractice: (category: CategoryId) => void;
   onBack: () => void;
@@ -19,6 +21,7 @@ interface SmartReviewPageProps {
 export const SmartReviewPage: React.FC<SmartReviewPageProps> = ({
   allQuestions,
   reviewState,
+  history = [],
   onStartReviewSession,
   onStartCategoryPractice,
   onBack,
@@ -90,6 +93,13 @@ export const SmartReviewPage: React.FC<SmartReviewPageProps> = ({
           Ulangi {Math.min(15, dueItems.length)} Soal Sekarang
         </button>
       </section>
+
+      {/* Weekly Visual Stats & Quick Drill */}
+      <WeeklyStatsChart
+        history={history}
+        categoryStats={reviewState.categoryStats}
+        onQuickDrill={(categoryId) => onStartCategoryPractice(categoryId)}
+      />
 
       {/* Weak Categories */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 p-6 hah-card-shadow-soft">

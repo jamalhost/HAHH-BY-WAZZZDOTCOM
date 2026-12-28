@@ -34,9 +34,12 @@ import {
   getPlayerProfileThemeClass,
   isDarkPlayerProfileTheme,
   PlayerChatBadge,
+  PlayerCustomTitleBadge,
+  PlayerStyledName,
   resolvePlayerAppearance,
   usePublicAppearances,
 } from '../components/PlayerCosmeticUI';
+import { TournamentMedalsShelf } from '../components/TournamentMedalsShelf';
 
 interface PublicProfilePageProps {
   usernameOrUid: string;
@@ -207,7 +210,8 @@ export const PublicProfilePage: React.FC<PublicProfilePageProps> = ({
                 darkProfile ? 'text-white' : 'text-slate-900 dark:text-white'
               }`}
             >
-              <span>{profile.displayName}</span>
+              <PlayerStyledName name={profile.displayName} appearance={targetAppearance} />
+              <PlayerCustomTitleBadge appearance={targetAppearance} />
               <PlayerChatBadge appearance={targetAppearance} adminCosmetics={adminCosmetics} />
               <PlayerTitleBadge uid={profile.uid} />
             </h1>
@@ -217,10 +221,20 @@ export const PublicProfilePage: React.FC<PublicProfilePageProps> = ({
             <p className={`text-xs mt-1 ${darkProfile ? 'text-slate-200' : 'text-slate-500'}`}>
               Level {profile.level} · {profile.xp.toLocaleString('id-ID')} XP
             </p>
+            {targetAppearance?.activityStatus && (
+              <p className={`text-[11px] font-bold mt-1 ${darkProfile ? 'text-amber-300' : 'text-indigo-700 dark:text-indigo-300'}`}>
+                Status: {targetAppearance.activityStatus}
+              </p>
+            )}
             {showBio && profile.bio && (
               <p className={`text-sm mt-2 ${darkProfile ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
                 {profile.bio}
               </p>
+            )}
+            {targetAppearance?.medals && targetAppearance.medals.length > 0 && (
+              <div className="mt-2">
+                <TournamentMedalsShelf medals={targetAppearance.medals} compact />
+              </div>
             )}
           </div>
         </div>

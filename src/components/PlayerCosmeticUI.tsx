@@ -12,6 +12,11 @@ import {
   PublicAppearance,
   subscribeCustomCosmetics,
 } from '../lib/cosmeticsService';
+import {
+  getEntranceEffect,
+  getNameStyleClass,
+  loadExtraAppearance,
+} from '../game/featuresStore';
 
 /**
  * Fetches public cosmetic appearance (frame, tv_theme, profile_theme, chat_badge, customBadge)
@@ -59,10 +64,16 @@ export function resolvePlayerAppearance(params: {
   if (uid && appearanceMap[uid]) return appearanceMap[uid];
   if (isMe || (uid && localUserUid && uid === localUserUid)) {
     const w = loadCosmeticWallet();
+    const extra = loadExtraAppearance();
     return {
       uid: uid || 'local',
       equipped: w.equipped,
       customBadge: w.customBadge ?? null,
+      nameStyle: extra.nameStyle,
+      entranceEffect: extra.entranceEffect,
+      customTitle: extra.customTitle,
+      activityStatus: extra.activityStatus,
+      medals: extra.medals,
       updatedAtMs: 0,
     };
   }
@@ -183,3 +194,55 @@ export function getTvThemeClass(
   if (!id || id === 'tv_default') return '';
   return getCosmeticById(id, adminCosmetics)?.previewClass || '';
 }
+
+export const PlayerStyledName: React.FC<{
+  name: string;
+  appearance?: PublicAppearance | null;
+  className?: string;
+}> = ({ name, appearance, className = '' }) => {
+  const styleCls = getNameStyleClass(appearance?.nameStyle);
+  return <span className={`${styleCls} ${className}`}>{name}</span>;
+};
+
+export const PlayerCustomTitleBadge: React.FC<{
+  appearance?: PublicAppearance | null;
+  className?: string;
+}> = ({ appearance, className = '' }) => {
+  const title = appearance?.customTitle?.trim();
+  if (!title) return null;
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold leading-none ${className}`}
+    >
+      ✦ {title}
+    </span>
+  );
+};
+
+export const PlayerEntranceBanner: React.FC<{
+  name: string;
+  entranceEffectId?: string | null;
+  onDone?: () => void;
+}> = ({ name, entranceEffectId, onDone }) => {
+  const eff = getEntranceEffect(entranceEffectId);
+  useEffect(() => {
+    if (!onDone) return;
+    const t = window.setTimeout(onDone, 3200);
+    return () => window.clearTimeout(t);
+  }, [onDone, entranceEffectId, name]);
+
+  if (!entranceEffectId || entranceEffectId === 'ent_none') return null;
+
+  return (
+    <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4">
+      <div
+        className={`px-5 py-2.5 rounded-2xl border-2 shadow-2xl flex items-center gap-2 font-display font-black text-sm ${eff.bannerClass}`}
+      >
+        <span className="text-xl">{eff.emoji}</span>
+        <span>
+          {name} {eff.label}
+        </span>
+      </div>
+    </div>
+  );
+};

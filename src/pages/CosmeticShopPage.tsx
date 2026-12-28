@@ -3,10 +3,13 @@ import {
   ArrowLeft,
   Check,
   Coins,
+  Gift,
   MessageSquare,
+  PackageOpen,
   ShieldCheck,
   Sparkles,
   Tv,
+  Type,
   User,
   Wand2,
 } from 'lucide-react';
@@ -25,8 +28,16 @@ import {
   getCustomBadgeAnimClass,
   saveCosmeticWallet,
 } from '../game/upgradeStore';
-import { subscribeCustomCosmetics, syncWalletToCloud } from '../lib/cosmeticsService';
+import { subscribeCustomCosmetics, syncPublicAppearanceToCloud, syncWalletToCloud } from '../lib/cosmeticsService';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { MysteryBoxPanel } from '../components/MysteryBoxPanel';
+import {
+  ENTRANCE_EFFECTS,
+  ExtraAppearancePrefs,
+  loadExtraAppearance,
+  NAME_STYLES,
+  saveExtraAppearance,
+} from '../game/featuresStore';
 
 interface CosmeticShopPageProps {
   wallet: CosmeticWallet;
@@ -37,6 +48,8 @@ interface CosmeticShopPageProps {
   onWalletChange: (next: CosmeticWallet) => void;
   onBack: () => void;
   onShowToast?: (msg: string) => void;
+  onOpenSpinWheel?: () => void;
+  canSpinDaily?: boolean;
 }
 
 const SLOT_TABS: Array<{ id: CosmeticSlot; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
@@ -60,10 +73,15 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
   onWalletChange,
   onBack,
   onShowToast,
+  onOpenSpinWheel,
+  canSpinDaily = false,
 }) => {
+  const [section, setSection] = useState<'catalog' | 'gacha' | 'effects'>('catalog');
   const [slot, setSlot] = useState<CosmeticSlot>('frame');
   const [animFilter, setAnimFilter] = useState<AnimFilter>('all');
   const [adminCosmetics, setAdminCosmetics] = useState<CosmeticItem[]>([]);
+  const [extraPrefs, setExtraPrefs] = useState<ExtraAppearancePrefs>(() => loadExtraAppearance());
+  const [titleDraft, setTitleDraft] = useState<string>(() => loadExtraAppearance().customTitle || '');
 
   // Custom badge creator state
   const [customText, setCustomText] = useState(wallet.customBadge?.text || '');
@@ -159,14 +177,252 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-2xl bg-[#111827] text-[#FACC15] border-2 border-[#FACC15] px-5 py-2.5 shadow-md">
-          <Coins className="w-5 h-5" />
-          <span className="font-display font-extrabold text-xl tabular-nums">
-            {wallet.coins.toLocaleString('id-ID')}
-          </span>
-          <span className="text-xs font-bold text-white/80">Koin</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenSpinWheel && (
+            <button
+              type="button"
+              onClick={onOpenSpinWheel}
+              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-purple-700 to-fuchsia-600 text-white border-2 border-[#FACC15] px-4 py-2.5 text-xs font-black shadow-md cursor-pointer"
+            >
+              <Gift className="w-4 h-4 text-[#FACC15]" />
+              Spin Wheel {canSpinDaily ? '(GRATIS!)' : 'Harian'}
+            </button>
+          )}
+          <div className="inline-flex items-center gap-2 rounded-2xl bg-[#111827] text-[#FACC15] border-2 border-[#FACC15] px-5 py-2.5 shadow-md">
+            <Coins className="w-5 h-5" />
+            <span className="font-display font-extrabold text-xl tabular-nums">
+              {wallet.coins.toLocaleString('id-ID')}
+            </span>
+            <span className="text-xs font-bold text-white/80">Koin</span>
+          </div>
         </div>
       </div>
+
+      {/* Primary Section Tabs: Catalog / Mystery Box / Effects & Title */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setSection('catalog')}
+          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold border-2 cursor-pointer transition ${
+            section === 'catalog'
+              ? 'bg-[#111827] text-[#FACC15] border-[#FACC15]'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" /> Katalog Kosmetik
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('gacha')}
+          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold border-2 cursor-pointer transition ${
+            section === 'gacha'
+              ? 'bg-gradient-to-r from-purple-700 to-fuchsia-600 text-white border-[#111827]'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <PackageOpen className="w-4 h-4" /> Mystery Box (Gacha)
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('effects')}
+          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold border-2 cursor-pointer transition ${
+            section === 'effects'
+              ? 'bg-[#2563EB] text-white border-[#111827]'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <Type className="w-4 h-4" /> Efek Nama, Masuk Room &amp; Gelar
+        </button>
+      </div>
+
+      {section === 'gacha' && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-5 shadow-sm">
+          <MysteryBoxPanel
+            wallet={wallet}
+            adminCosmetics={adminCosmetics}
+            onWalletChange={(next) => {
+              commitWallet(next);
+            }}
+          />
+        </section>
+      )}
+
+      {section === 'effects' && (
+        <div className="space-y-5">
+          {/* Custom Title */}
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-5 space-y-3">
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Gelar / Title Kustom (Tampil Publik!)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Tampil tepat di sebelah namamu di room, profil, dan daftar teman (maks. 20 karakter).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                maxLength={20}
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                placeholder="Contoh: Raja Tebak, Master Quiz"
+                className="flex-1 min-w-[200px] rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-900 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const next: ExtraAppearancePrefs = {
+                    ...extraPrefs,
+                    customTitle: titleDraft.trim().slice(0, 20),
+                  };
+                  saveExtraAppearance(next);
+                  setExtraPrefs(next);
+                  if (userUid) void syncPublicAppearanceToCloud(userUid, wallet);
+                  onShowToast?.('Gelar kustom berhasil disimpan & disinkronkan!');
+                }}
+                className="px-5 py-2 rounded-xl bg-[#111827] text-[#FACC15] font-display font-extrabold text-sm cursor-pointer"
+              >
+                Simpan Gelar
+              </button>
+            </div>
+          </section>
+
+          {/* Animated Name Styles */}
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-5 space-y-3">
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Efek Nama Beranimasi ({NAME_STYLES.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {NAME_STYLES.map((ns) => {
+                const owned = ns.price === 0 || extraPrefs.ownedNameStyles.includes(ns.id);
+                const active = extraPrefs.nameStyle === ns.id;
+                return (
+                  <div
+                    key={ns.id}
+                    className={`rounded-2xl border-2 p-4 space-y-3 ${
+                      active ? 'border-[#FACC15] bg-amber-50/40 dark:bg-amber-950/20' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="h-12 rounded-xl bg-slate-900 flex items-center justify-center px-2">
+                      <span className={`font-display font-black text-base truncate ${ns.className || 'text-white'}`}>
+                        {displayName.slice(0, 14)}
+                      </span>
+                    </div>
+                    <p className="font-display font-bold text-sm text-slate-900 dark:text-white">{ns.name}</p>
+                    {owned ? (
+                      <button
+                        type="button"
+                        disabled={active}
+                        onClick={() => {
+                          const next = { ...extraPrefs, nameStyle: ns.id };
+                          saveExtraAppearance(next);
+                          setExtraPrefs(next);
+                          if (userUid) void syncPublicAppearanceToCloud(userUid, wallet);
+                          onShowToast?.(`Efek nama "${ns.name}" aktif!`);
+                        }}
+                        className={`w-full py-2 rounded-xl text-xs font-black cursor-pointer ${
+                          active ? 'bg-emerald-100 text-emerald-700 cursor-default' : 'bg-[#111827] text-white'
+                        }`}
+                      >
+                        {active ? 'Dipakai' : 'Pakai'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={wallet.coins < ns.price}
+                        onClick={() => {
+                          if (wallet.coins < ns.price) return;
+                          const nextWallet = { ...wallet, coins: wallet.coins - ns.price };
+                          commitWallet(nextWallet);
+                          const nextPrefs: ExtraAppearancePrefs = {
+                            ...extraPrefs,
+                            ownedNameStyles: Array.from(new Set([...extraPrefs.ownedNameStyles, ns.id])),
+                            nameStyle: ns.id,
+                          };
+                          saveExtraAppearance(nextPrefs);
+                          setExtraPrefs(nextPrefs);
+                          if (userUid) void syncPublicAppearanceToCloud(userUid, nextWallet);
+                          onShowToast?.(`Efek nama "${ns.name}" berhasil dibeli & dipakai!`);
+                        }}
+                        className="w-full py-2 rounded-xl bg-[#FACC15] text-[#111827] text-xs font-black disabled:opacity-45 cursor-pointer"
+                      >
+                        Beli · {ns.price} Koin
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Entrance Effects */}
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 p-5 space-y-3">
+            <h2 className="font-display font-extrabold text-lg text-slate-900 dark:text-white">
+              Efek Masuk Room ({ENTRANCE_EFFECTS.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {ENTRANCE_EFFECTS.map((ef) => {
+                const owned = ef.price === 0 || extraPrefs.ownedEntranceEffects.includes(ef.id);
+                const active = extraPrefs.entranceEffect === ef.id;
+                return (
+                  <div
+                    key={ef.id}
+                    className={`rounded-2xl border-2 p-4 space-y-3 ${
+                      active ? 'border-[#FACC15]' : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className={`rounded-xl border px-3 py-2 text-xs font-black flex items-center gap-1.5 ${ef.bannerClass}`}>
+                      <span className="text-base">{ef.emoji}</span>
+                      <span className="truncate">{displayName.slice(0, 10)} {ef.label}</span>
+                    </div>
+                    <p className="font-display font-bold text-sm text-slate-900 dark:text-white">{ef.name}</p>
+                    {owned ? (
+                      <button
+                        type="button"
+                        disabled={active}
+                        onClick={() => {
+                          const next = { ...extraPrefs, entranceEffect: ef.id };
+                          saveExtraAppearance(next);
+                          setExtraPrefs(next);
+                          if (userUid) void syncPublicAppearanceToCloud(userUid, wallet);
+                          onShowToast?.(`Efek masuk "${ef.name}" aktif!`);
+                        }}
+                        className={`w-full py-2 rounded-xl text-xs font-black cursor-pointer ${
+                          active ? 'bg-emerald-100 text-emerald-700 cursor-default' : 'bg-[#111827] text-white'
+                        }`}
+                      >
+                        {active ? 'Dipakai' : 'Pakai'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={wallet.coins < ef.price}
+                        onClick={() => {
+                          if (wallet.coins < ef.price) return;
+                          const nextWallet = { ...wallet, coins: wallet.coins - ef.price };
+                          commitWallet(nextWallet);
+                          const nextPrefs: ExtraAppearancePrefs = {
+                            ...extraPrefs,
+                            ownedEntranceEffects: Array.from(new Set([...extraPrefs.ownedEntranceEffects, ef.id])),
+                            entranceEffect: ef.id,
+                          };
+                          saveExtraAppearance(nextPrefs);
+                          setExtraPrefs(nextPrefs);
+                          if (userUid) void syncPublicAppearanceToCloud(userUid, nextWallet);
+                          onShowToast?.(`Efek masuk "${ef.name}" berhasil dibeli & dipakai!`);
+                        }}
+                        className="w-full py-2 rounded-xl bg-[#FACC15] text-[#111827] text-xs font-black disabled:opacity-45 cursor-pointer"
+                      >
+                        Beli · {ef.price} Koin
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {section === 'catalog' && (<>
 
       {/* Category Tabs + Animated Filter */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -488,6 +744,7 @@ export const CosmeticShopPage: React.FC<CosmeticShopPageProps> = ({
           );
         })}
       </section>
+      </>)}
     </div>
   );
 };

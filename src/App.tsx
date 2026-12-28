@@ -119,6 +119,9 @@ import { subscribeMyConversations } from './lib/chatService';
 import { countUnreadInbox, type InboxItemDoc } from './game/ecosystemLogic';
 import { resolveInviteDestination, type InvitePresetId } from './game/inviteHelper';
 import type { PlayroomConnectionMode, PlayroomGameId } from './playroom/types/playroom';
+import { DailySpinWheelModal } from './components/DailySpinWheelModal';
+import { canSpinToday, loadDailySpinState } from './game/featuresStore';
+import { playNotifyChime } from './game/partySoundboard';
 
 const WorldChallengePage = React.lazy(() =>
   import('./pages/WorldChallengePage').then((m) => ({ default: m.WorldChallengePage }))
@@ -300,6 +303,9 @@ export default function App() {
   const [openingOpen, setOpeningOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [wallet, setWallet] = useState<CosmeticWallet>(() => loadCosmeticWallet());
+  const [spinWheelOpen, setSpinWheelOpen] = useState(false);
+  const [spinDoneToday, setSpinDoneToday] = useState(() => !canSpinToday(loadDailySpinState(), getTodayKey()));
+  const prevUnreadRef = useRef<number>(0);
   const [smartReview, setSmartReview] = useState<SmartReviewState>(() => loadSmartReview());
 
   // Admin Control Center live state (locks, bans, mutes, titles)
@@ -334,6 +340,18 @@ export default function App() {
       setToast((curr) => (curr === msg ? null : curr));
     }, 3200);
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      prevUnreadRef.current = 0;
+      return;
+    }
+    const totalUnread = countUnreadInbox(inboxItems, user.uid, chatUnreadCount);
+    if (prevUnreadRef.current >= 0 && totalUnread > prevUnreadRef.current) {
+      playNotifyChime(settings.soundEnabled);
+    }
+    prevUnreadRef.current = totalUnread;
+  }, [inboxItems, chatUnreadCount, user, settings.soundEnabled]);
 
   const handleFriendshipsChanged = useCallback((acceptedUids: string[]) => {
     setFriendUids((prev) => {
@@ -1615,6 +1633,10 @@ export default function App() {
             onOpenTutorial={() => setTutorialOpen(true)}
             onOpenIntro={() => setOpeningOpen(true)}
             challengeBannerScore={challengeBannerScore}
+            user={user}
+            canSpinDaily={!spinDoneToday}
+            onOpenSpinWheel={() => setSpinWheelOpen(true)}
+            onQuickInviteFriend={() => handleNavigate('friends')}
           />
         )}
 
@@ -2132,6 +2154,8 @@ export default function App() {
             onWalletChange={setWallet}
             onBack={() => handleNavigate('modes')}
             onShowToast={showToast}
+            onOpenSpinWheel={() => setSpinWheelOpen(true)}
+            canSpinDaily={!spinDoneToday}
           />
         )}
 
@@ -2139,6 +2163,7 @@ export default function App() {
           <SmartReviewPage
             allQuestions={allQuestions}
             reviewState={smartReview}
+            history={progress.history}
             onStartReviewSession={(qs) =>
               startGame('practice', 'semua', 'semua', {
                 count: Math.min(30, Math.max(5, qs.length)) as 5 | 10 | 15 | 20 | 30,
@@ -2307,6 +2332,20 @@ export default function App() {
           />
         </div>
       )}
+
+      <DailySpinWheelModal
+        isOpen={spinWheelOpen}
+        onClose={() => setSpinWheelOpen(false)}
+        wallet={wallet}
+        soundEnabled={settings.soundEnabled}
+        onReward={(nextWallet, rewardCoins) => {
+          saveCosmeticWallet(nextWallet);
+          setWallet(nextWallet);
+          setSpinDoneToday(true);
+          if (user?.uid) void syncWalletToCloud(user.uid, nextWallet);
+          showToast(`Selamat! Kamu mendapat +${rewardCoins} koin dari Spin Wheel!`);
+        }}
+      />
 
       {toast && (
         <div
